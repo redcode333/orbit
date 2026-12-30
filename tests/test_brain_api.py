@@ -47,7 +47,7 @@ async def test_settings_can_be_read_and_changed(world: World) -> None:
         "model": "gemini-3.8-flash",
         "effort": "medium",
         "tries": 3,
-        "count": 5,
+        "count": 1,
     }
     assert set(before) == {"orbit", "scout", "builder", "breaker"}
     changed = await world.client.put(

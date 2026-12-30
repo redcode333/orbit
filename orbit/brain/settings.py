@@ -12,7 +12,7 @@ class Who(StrEnum):
     BREAKER = "breaker"
 
 
-COUNTS = {Who.SCOUT: 2, Who.BUILDER: 5, Who.BREAKER: 1}
+COUNTS = {Who.SCOUT: 1, Who.BUILDER: 1, Who.BREAKER: 1}
 MOST_OF_A_KIND = 6
 EFFORT = "medium"
 TRIES = 3

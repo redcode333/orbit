@@ -11,8 +11,9 @@ the swarm.
 - **One contract per job.** Before anyone builds, Orbit writes the function's name, inputs, output,
   numbered rules and exact examples. It asks you one question only if an unclear point changes the
   answer. Every program has the same function, so the same tests run on all of them.
-- **A team.** Up to 6 Scouts, 6 Builders and 6 Breakers (2, 5 and 1 by default), each in a Sprite of
-  its own, working at once. A small job uses fewer and says so. Jobs wait for a free Sprite.
+- **A team.** Orbit plus 1 Scout, 1 Builder and 1 Breaker by default. You can raise each to 6; they
+  work at once, each in a Sprite of its own. A small job uses fewer and says so. Jobs wait for a
+  free Sprite. Comparing programs, or building separate parts, needs 2 or more Builders.
 - **Tests as data.** The Breaker returns cases: input, expected answer and rule number. Plain code
   runs them. Orbit drops a failing case that no rule supports. Real faults go back to the Builders
   with the exact case, for up to 3 rounds.
@@ -54,6 +55,7 @@ Pinecone cannot be reached, jobs still run and the screen says memory is off.
 `orbit serve --local-memory` is for tests: plain word matching, forgotten on exit, and it says so.
 
     uv run orbit settings                                   # the team
+    uv run orbit settings builder --count 5                 # 1 to 6, the same for scout and breaker
     uv run orbit settings builder --count 3 --effort high
     uv run orbit settings --always-all on --daily-usd 5
 

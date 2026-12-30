@@ -74,7 +74,7 @@ async def test_effort_and_tries_are_separate_and_saved(store: Store) -> None:
     brain.save(Who.BUILDER, FLASH, "high", tries=5)
     again, _ = brain_with(store, provider)
     assert (again.settings(Who.BUILDER).effort, again.tries(Who.BUILDER)) == ("high", 5)
-    assert (again.tries(Who.SCOUT), again.settings(Who.BUILDER).count) == (3, 5)
+    assert (again.tries(Who.SCOUT), again.settings(Who.BUILDER).count) == (3, 1)
     await again.model(store.create_job("x"), Who.BUILDER).ask("q", Shape)
     assert provider.asked[0].thinking == "high"
 

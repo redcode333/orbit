@@ -11,6 +11,7 @@ import pytest
 from orbit.board import Board
 from orbit.brain.brain import Brain
 from orbit.brain.provider import Ask, ProviderError, Raw, Source
+from orbit.brain.settings import Who
 from orbit.config import Limits
 from orbit.engine import Engine
 from orbit.helpers.breaker import Breaker
@@ -159,6 +160,11 @@ class World:
             Learner(self.brain, self.memory),
         )
 
+    def team(self, scouts: int = 2, builders: int = 5) -> None:
+        """A bigger team than the default, as an owner would choose it."""
+        self.brain.option("count:scout", str(scouts))
+        self.brain.option("count:builder", str(builders))
+
     async def finish(self, request: str = "split a bill") -> JobView:
         job_id = self.engine.submit(request).id
         return await reach(self.engine, job_id, JobState.DONE, JobState.FAILED)
@@ -182,6 +188,7 @@ def judged(job: JobView) -> dict[str, Any]:
 
 
 async def test_five_builders_work_at_once_each_in_its_own_copy(world: World) -> None:
+    world.team()
     job = await world.finish()
     assert job.state == JobState.DONE, job.why
     names = {t["name"] for t in world.told("task_added")}
@@ -191,6 +198,7 @@ async def test_five_builders_work_at_once_each_in_its_own_copy(world: World) -> 
 
 
 async def test_a_small_job_uses_fewer_and_says_so(world: World) -> None:
+    world.team()
     world.script.plan = plan(builders=1)
     job = await world.finish()
     assert [t.helper for t in job.tasks].count(Role.BUILDER) == 1
@@ -198,6 +206,7 @@ async def test_a_small_job_uses_fewer_and_says_so(world: World) -> None:
 
 
 async def test_always_use_all(world: World) -> None:
+    world.team()
     world.brain.option("always_all", "1")
     world.script.plan = plan(builders=1)
     job = await world.finish()
@@ -210,6 +219,7 @@ async def test_always_use_all(world: World) -> None:
 async def test_scouts_get_different_questions_and_their_facts_reach_the_contract(
     world: World,
 ) -> None:
+    world.team()
     world.script.plan = plan(needs_web=True, builders=1)
     world.script.search = Raw(text="VAT is 5%", sources=(Source(url="https://example.org"),))
     job = await world.finish()
@@ -220,6 +230,7 @@ async def test_scouts_get_different_questions_and_their_facts_reach_the_contract
 
 
 async def test_a_real_fault_goes_back_to_the_builders_and_is_tested_again(world: World) -> None:
+    world.team()
     world.script.plan = plan(builders=2)
     world.script.programs = [WEAK]
     world.script.cases = [case(-6, 2, None, 2)]
@@ -278,6 +289,7 @@ async def test_cancelling_leaves_no_copy(world: World) -> None:
 
 
 async def test_one_slow_builder_is_cut_off_and_the_job_still_passes(world: World) -> None:
+    world.team()
     world.engine.limits = world.engine.limits.model_copy(update={"straggler_seconds": 0.3})
     world.script.plan = plan(builders=2, approaches=["quickly", "slowly"])
     world.model.stuck = "Solve it this way: slowly"
@@ -288,6 +300,7 @@ async def test_one_slow_builder_is_cut_off_and_the_job_still_passes(world: World
 
 
 async def test_independent_parts_are_built_apart_and_joined(world: World) -> None:
+    world.team()
     parts = [{"name": "shares", "what": "split evenly"}, {"name": "check", "what": "refuse"}]
     world.script.plan = plan(parts=parts)
     job = await world.finish()
@@ -298,6 +311,7 @@ async def test_independent_parts_are_built_apart_and_joined(world: World) -> Non
 
 
 async def test_the_top_three_are_kept_with_their_files(world: World, tmp_path: Path) -> None:
+    world.team()
     job = await world.finish()
     kept = sorted((tmp_path / "jobs" / job.id).iterdir())
     assert [path.name.split("-")[0] for path in kept] == [
@@ -327,6 +341,7 @@ async def test_a_passing_program_is_kept_as_a_tool_and_tried_first_next_time(wor
 
 
 async def test_a_builder_uses_what_another_found_and_it_is_recorded(world: World) -> None:
+    world.team()
     world.script.plan = plan(builders=2, approaches=["directly", "slowly"])
     # Both get it wrong at first, so each has something to read before its second try.
     wrong = [GOOD.replace("total / people", "0"), GOOD.replace("total / people", "1")]
@@ -344,6 +359,7 @@ async def test_it_says_when_nothing_could_be_looked_up(world: World) -> None:
 
 
 async def test_always_use_all_is_not_undone_by_splitting_into_parts(world: World) -> None:
+    world.team()
     world.brain.option("always_all", "1")
     world.script.plan = plan(parts=[{"name": "a", "what": "x"}, {"name": "b", "what": "y"}])
     job = await world.finish()
@@ -358,6 +374,7 @@ async def test_rules_are_numbered_once_and_events_name_the_helper(world: World) 
 
 
 async def test_no_two_scouts_are_asked_the_same_thing(world: World) -> None:
+    world.team()
     world.brain.option("always_all", "1")
     world.script.plan = plan(questions=[], builders=1)
     job = await world.finish()
@@ -378,3 +395,24 @@ async def test_a_name_from_the_request_may_not_become_a_rule(world: World) -> No
     await world.finish()
     text = world.told("contract")[0]["text"]
     assert "Ravi" not in text and "equal share" in text
+
+
+async def test_the_default_team_is_one_of_each(world: World) -> None:
+    job = await world.finish()
+    assert job.state == JobState.DONE, job.why
+    roles = [t.helper for t in job.tasks]
+    assert (roles.count(Role.BUILDER), roles.count(Role.BREAKER)) == (1, 1)
+    assert [world.brain.count(who) for who in (Who.SCOUT, Who.BUILDER, Who.BREAKER)] == [1, 1, 1]
+
+
+async def test_one_builder_gets_its_fault_back_and_fixes_it(world: World) -> None:
+    world.script.programs = [WEAK]
+    world.script.cases = [case(-6, 2, None, 2)]
+    world.script.confirm = {'{"people": 2, "total": -6}': None}
+    job = await world.finish()
+    assert job.state == JobState.DONE, job.why
+    assert world.told("fixing") == [{"round": 1, "faults": 1}]
+    assert [t.helper for t in job.tasks].count(Role.BUILDER) == 2
+    (fix,) = (p for p in world.prompts("You are Builder") if "gets wrong" in p)
+    assert "should raise ValueError, but gave -3.0" in fix
+    assert judged(job)["ranked"][0]["passed"] == 3
