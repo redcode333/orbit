@@ -169,7 +169,7 @@ def test_comments_and_docstrings_are_removed() -> None:
 
 
 async def test_an_attack_that_names_no_fault_proves_nothing(world: World) -> None:
-    world.cloud.reports = [{}, {}, {"exit_code": 3}]
+    world.cloud.reports = [{}, {}, {"exit_code": 3, "stdout": ""}]
     world.provider.answers += [NO_FACTS, GOOD, ATTACK, ATTACK, LESSONS]
     job = await world.finish("x")
     assert job.state == JobState.DONE

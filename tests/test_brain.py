@@ -112,9 +112,18 @@ async def test_a_model_that_stays_busy_is_swapped_for_the_lighter_one(store: Sto
 
 
 async def test_when_every_model_is_busy_it_says_so(store: Store) -> None:
-    brain, _ = brain_with(store, FakeProvider(*[TooBusy(1)] * 9))
+    brain, _ = brain_with(store, FakeProvider(*[TooBusy(1)] * (3 + 6)))
     with pytest.raises(Unavailable, match="busy"):
         await brain.model(store.create_job("x"), Who.BUILDER).ask("q", Shape)
+
+
+async def test_the_last_model_is_given_longer_than_the_first(store: Store) -> None:
+    provider = FakeProvider(*[TooBusy(None)] * 8, '{"answer": 1}')
+    brain, waits = brain_with(store, provider)
+    reply = await brain.model(store.create_job("x"), Who.BUILDER).ask("q", Shape)
+    assert reply.model == LITE and len(provider.asked) == 9
+    # With nowhere else to go, it waits out about a minute of overload.
+    assert sum(waits[2:]) >= 60
 
 
 async def test_other_errors_are_not_retried(store: Store) -> None:

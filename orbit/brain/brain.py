@@ -27,6 +27,8 @@ from orbit.store import Store
 
 # Attempts on one model before moving to the lighter one.
 ATTEMPTS = 3
+# On the last there is nowhere else to go, so it is worth waiting longer.
+LAST_ATTEMPTS = 6
 MOST_WAIT = 90.0
 # A call still running after this many seconds says so, so that the screen never looks stuck.
 SLOW_AFTER = 10.0
@@ -237,7 +239,8 @@ class Brain:
             switched = first if model != first else None
             if switched:
                 self._event(caller, "model_switched", model=model, instead_of=first)
-            for attempt in range(ATTEMPTS):
+            most = LAST_ATTEMPTS if model == choices[-1] else ATTEMPTS
+            for attempt in range(most):
                 if self.used(caller.job_id) >= self.limits.job_token_limit:
                     raise OutOfTokens(f"the job used its {self.limits.job_token_limit} tokens")
                 try:
@@ -245,7 +248,7 @@ class Brain:
                 except TooBusy as busy:
                     last = str(busy)
                     hung = busy.slow and model != choices[-1]
-                    if attempt + 1 == ATTEMPTS or hung:
+                    if attempt + 1 == most or hung:
                         self._resting[model] = time.monotonic() + REST_SECONDS
                         break
                     wait = min(busy.wait or 2.0 ** (attempt + 1), MOST_WAIT)
