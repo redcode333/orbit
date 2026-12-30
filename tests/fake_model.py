@@ -16,6 +16,12 @@ class FakeProvider:
         self.cancelled = 0
         self.running = 0
         self.most_running = 0
+        self.broken: Exception | None = None
+
+    async def models(self) -> list[str]:
+        if self.broken:
+            raise self.broken
+        return ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
 
     async def send(self, ask: Ask) -> Raw:
         self.asked.append(ask)

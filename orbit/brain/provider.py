@@ -46,4 +46,8 @@ class TooBusy(ProviderError):
 
 
 class Provider(Protocol):
+    async def models(self) -> list[str]:
+        """The models on offer. Raises ProviderError if the connector is missing or broken."""
+        ...
+
     async def send(self, ask: Ask) -> Raw: ...

@@ -9,9 +9,10 @@ from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
-from orbit.brain.provider import Ask, Image, Provider, Raw, Source, TooBusy
+from orbit.brain.provider import Ask, Image, Provider, ProviderError, Raw, Source, TooBusy
 from orbit.brain.settings import (
     DEFAULT_MODEL,
+    FLASH,
     LITE,
     THINKING,
     TRIES,
@@ -54,6 +55,12 @@ class Call(Frozen):
     output_tokens: int
     seconds: float
     time: str
+
+
+class ModelInfo(Frozen):
+    name: str
+    usable: bool
+    why: str
 
 
 class Reply[T](Frozen):
@@ -148,6 +155,20 @@ class Brain:
         return Model(self, job_id, who)
 
     # Settings
+
+    async def models(self) -> list[ModelInfo]:
+        """Every model we know of, marked usable only if its connector answers and offers it."""
+        known = [FLASH, LITE]
+        try:
+            offered = await self.provider.models()
+        except ProviderError as error:
+            return [ModelInfo(name=name, usable=False, why=str(error)[:200]) for name in known]
+        return [
+            ModelInfo(
+                name=name, usable=name in offered, why="" if name in offered else "not offered"
+            )
+            for name in dict.fromkeys([*known, *offered])
+        ]
 
     def settings(self, who: Who) -> RoleSettings:
         row = self.store.db.one("select model, effort from settings where role=?", who)
