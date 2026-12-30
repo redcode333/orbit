@@ -43,22 +43,35 @@ async def world(tmp_path: Path) -> AsyncGenerator[World]:
 
 async def test_settings_can_be_read_and_changed(world: World) -> None:
     before = (await world.client.get("/settings")).json()
-    assert before["builder"] == {"model": "gemini-3.8-flash", "effort": "careful"}
+    assert before["builder"] == {
+        "model": "gemini-3.8-flash",
+        "effort": "medium",
+        "tries": 3,
+        "count": 5,
+    }
     assert set(before) == {"orbit", "scout", "builder", "breaker"}
     changed = await world.client.put(
-        "/settings/scout", json={"model": "gemini-3.8-flash", "effort": "deep"}
+        "/settings/scout", json={"model": "gemini-3.8-flash", "effort": "high", "count": 6}
     )
-    assert changed.json()["scout"] == {"model": "gemini-3.8-flash", "effort": "deep"}
+    assert changed.json()["scout"] == {
+        "model": "gemini-3.8-flash",
+        "effort": "high",
+        "tries": 3,
+        "count": 6,
+    }
+    refused = await world.client.put("/settings/scout", json={"effort": "minimal"})
+    assert refused.status_code == 422 and "low, medium, high" in refused.text
 
 
 async def test_a_model_that_is_not_usable_cannot_be_chosen(world: World) -> None:
-    body = {"model": "imaginary-model", "effort": "quick"}
+    body = {"model": "imaginary-model", "effort": "low"}
     assert (await world.client.put("/settings/scout", json=body)).status_code == 409
 
 
 async def test_models_are_usable_only_if_the_connector_answers(world: World) -> None:
     listed = (await world.client.get("/models")).json()
-    assert {"name": "gemini-3.8-flash", "usable": True, "why": ""} in listed
+    assert listed[0]["name"] == "gemini-3.8-flash" and listed[0]["usable"]
+    assert listed[0]["levels"] == ["low", "medium", "high"]
     world.provider.broken = ProviderError("the connector is not connected")
     listed = (await world.client.get("/models")).json()
     assert listed and not any(model["usable"] for model in listed)

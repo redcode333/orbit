@@ -22,11 +22,19 @@ straggler_seconds = 240
 # The most tokens one job may use, in and out together.
 job_token_limit = 200000
 
+# Model calls pause for the day after this many US dollars at list price.
+daily_usd = 2.0
+
 # Limits per model. A model not listed here gets 2 at once and 10 a minute.
 [models."gemini-3.8-flash"]
 at_once = 2
-per_minute = 10
+per_minute = 5
 
+[models."gemini-3.6-flash"]
+at_once = 2
+per_minute = 5
+
+# The free tier of the account this was measured on allows 15 a minute.
 [models."gemini-3.5-flash-lite"]
-at_once = 4
-per_minute = 30
+at_once = 8
+per_minute = 14

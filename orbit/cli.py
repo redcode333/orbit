@@ -9,9 +9,8 @@ from pathlib import Path
 import httpx
 
 from orbit.app import PORT, owner_key, serve
-from orbit.brain.gemini import Gemini
+from orbit.brain.gemini import CATALOG, Gemini
 from orbit.brain.provider import ProviderError
-from orbit.brain.settings import FLASH, LITE
 from orbit.bridge.connect import gateway, listed
 from orbit.client import ask
 from orbit.memory.pinecone import Pinecone
@@ -29,6 +28,31 @@ async def typed() -> str | None:
     return (await asyncio.to_thread(input, "your answer> ")).strip() or None
 
 
+async def settings(url: str, key: str, args: argparse.Namespace) -> None:
+    """Show the team, after changing whatever was named."""
+    headers = {"Authorization": f"Bearer {key}"}
+    async with httpx.AsyncClient(base_url=url, headers=headers, timeout=60) as http:
+        if args.role:
+            given = {k: getattr(args, k) for k in ("count", "model", "effort", "tries")}
+            change = {k: v for k, v in given.items() if v is not None}
+            response = await http.put(f"/settings/{args.role}", json=change)
+            if response.is_error:
+                raise SystemExit(response.json()["detail"])
+        options = (await http.get("/options")).json()
+        if args.always_all is not None:
+            options["always_all"] = args.always_all == "on"
+        if args.daily_usd is not None:
+            options["daily_usd"] = args.daily_usd
+        (await http.put("/options", json=options)).raise_for_status()
+        for who, role in (await http.get("/settings")).json().items():
+            say(
+                f"{who:<8} {role['count']} x {role['model']}, "
+                f"effort {role['effort']}, {role['tries']} tries"
+            )
+        say(f"always use all: {'on' if options['always_all'] else 'off'}")
+        say(f"daily limit: ${options['daily_usd']:g}")
+
+
 async def connectors(folder: Path) -> bool:
     """Show which connectors answer. True if both of ours work."""
     async with httpx.AsyncClient() as http, gateway(folder / ".env", http) as base:
@@ -42,8 +66,9 @@ async def connectors(folder: Path) -> bool:
             try:
                 if name == "gemini":
                     offered = await Gemini(found[name], http).models()
-                    missing = [model for model in (FLASH, LITE) if model not in offered]
-                    note = f"missing {', '.join(missing)}" if missing else f"{FLASH}, {LITE}"
+                    wanted = [model.name for model in CATALOG.models]
+                    missing = [model for model in wanted if model not in offered]
+                    note = f"missing {', '.join(missing)}" if missing else ", ".join(wanted)
                     fine = fine and not missing
                 else:
                     pinecone = Pinecone(found[name], http)
@@ -65,6 +90,14 @@ def main() -> None:
     asking = commands.add_parser("ask", help="send a job to a running Orbit and watch it")
     asking.add_argument("request")
     commands.add_parser("connectors", help="show which connectors work")
+    team = commands.add_parser("settings", help="show or change the team on a running Orbit")
+    team.add_argument("role", nargs="?", choices=["orbit", "scout", "builder", "breaker"])
+    team.add_argument("--count", type=int, help="the most of this kind a job may use, 1 to 6")
+    team.add_argument("--model")
+    team.add_argument("--effort", help="one of the model's own levels")
+    team.add_argument("--tries", type=int)
+    team.add_argument("--always-all", choices=["on", "off"])
+    team.add_argument("--daily-usd", type=float)
     args = parser.parse_args()
     logging.basicConfig(level=logging.WARNING, format="%(name)s: %(message)s")
     folder = Path.cwd()
@@ -74,6 +107,9 @@ def main() -> None:
         elif args.command == "ask":
             url = f"http://127.0.0.1:{args.port}"
             asyncio.run(ask(url, owner_key(folder), args.request, say, typed))
+        elif args.command == "settings":
+            url = f"http://127.0.0.1:{args.port}"
+            asyncio.run(settings(url, owner_key(folder), args))
         elif not asyncio.run(connectors(folder)):
             raise SystemExit(1)
     except httpx.ConnectError:

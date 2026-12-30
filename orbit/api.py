@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from orbit.brain.brain import Brain, ModelInfo
-from orbit.brain.settings import MOST_OF_A_KIND, Effort, RoleSettings, Who
+from orbit.brain.settings import MOST_OF_A_KIND, RoleSettings, Who
 from orbit.engine import Engine
 from orbit.memory.memory import Memory, Recall, SecretRefused
 from orbit.memory.record import Kind, MemoryDown, Record
@@ -29,17 +29,17 @@ class NewAnswer(BaseModel):
 
 
 class NewSettings(BaseModel):
-    model: str = Field(min_length=1, max_length=100)
-    effort: Effort
+    """Anything left out stays as it is."""
+
+    model: str | None = Field(default=None, min_length=1, max_length=100)
+    effort: str | None = None
+    tries: int | None = Field(default=None, ge=1, le=6)
+    count: int | None = Field(default=None, ge=1, le=MOST_OF_A_KIND)
 
 
 class Options(BaseModel):
-    """The most helpers of each kind a job may use."""
-
-    scouts: int = Field(ge=1, le=MOST_OF_A_KIND)
-    builders: int = Field(ge=1, le=MOST_OF_A_KIND)
-    breakers: int = Field(ge=1, le=MOST_OF_A_KIND)
     always_all: bool = False
+    daily_usd: float = Field(default=2.0, ge=0, le=1000)
 
 
 class NewText(BaseModel):
@@ -131,33 +131,31 @@ def _brain_routes(app: FastAPI, brain: Brain) -> None:
 
     @app.put("/settings/{who}")
     async def change(who: Who, new: NewSettings) -> dict[Who, RoleSettings]:
-        if new.model not in {m.name for m in await brain.models() if m.usable}:
+        old = brain.settings(who)
+        model = new.model or old.model
+        usable = {m.name: m for m in await brain.models() if m.usable}
+        if new.model and model not in usable:
             raise HTTPException(409, "that model cannot be used right now")
-        brain.save(who, new.model, new.effort)
+        levels = usable[model].levels if model in usable else ()
+        effort = new.effort or brain.provider.catalog.level(model, old.effort)
+        if levels and effort not in levels:
+            raise HTTPException(422, f"{model} accepts only {', '.join(levels)}")
+        brain.save(who, model, effort, new.tries or old.tries)
+        if new.count:
+            if who == Who.ORBIT and new.count != 1:
+                raise HTTPException(422, "there is always exactly one Orbit")
+            brain.option(f"count:{who}", str(new.count))
         return current()
 
-    def team() -> Options:
-        return Options(
-            scouts=brain.count(Who.SCOUT),
-            builders=brain.count(Who.BUILDER),
-            breakers=brain.count(Who.BREAKER),
-            always_all=brain.always_all(),
-        )
+    @app.get("/options")
+    async def options() -> Options:
+        return Options(always_all=brain.always_all(), daily_usd=brain.daily_limit())
 
-    @app.get("/team")
-    async def read_team() -> Options:
-        return team()
-
-    @app.put("/team")
-    async def change_team(new: Options) -> Options:
-        for who, count in (
-            (Who.SCOUT, new.scouts),
-            (Who.BUILDER, new.builders),
-            (Who.BREAKER, new.breakers),
-        ):
-            brain.option(f"count:{who}", str(count))
+    @app.put("/options")
+    async def change_options(new: Options) -> Options:
         brain.option("always_all", "1" if new.always_all else "0")
-        return team()
+        brain.option("daily_limit", str(new.daily_usd))
+        return await options()
 
     @app.get("/models")
     async def models() -> list[ModelInfo]:

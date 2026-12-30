@@ -2,6 +2,7 @@
 
 from typing import Any, Protocol
 
+from orbit.brain.catalog import Catalog
 from orbit.models import Frozen
 
 
@@ -50,6 +51,8 @@ class TooBusy(ProviderError):
 
 
 class Provider(Protocol):
+    catalog: Catalog
+
     async def models(self) -> list[str]:
         """The models on offer. Raises ProviderError if the connector is missing or broken."""
         ...

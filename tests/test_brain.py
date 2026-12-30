@@ -5,9 +5,9 @@ from pathlib import Path
 import pytest
 from pydantic import BaseModel
 
-from orbit.brain.brain import BadAnswer, Brain, OutOfTokens, Unavailable
+from orbit.brain.brain import BadAnswer, Brain, OutOfTokens, OverBudget, Unavailable
 from orbit.brain.provider import ProviderError, TooBusy
-from orbit.brain.settings import Effort, Who
+from orbit.brain.settings import Who
 from orbit.config import Limits
 from orbit.db import Database
 from orbit.store import Store
@@ -16,6 +16,7 @@ from .fake_model import FakeProvider
 from .scripted import until
 
 FLASH, LITE = "gemini-3.8-flash", "gemini-3.5-flash-lite"
+MIDDLE = "gemini-3.6-flash"
 
 
 class Shape(BaseModel):
@@ -67,14 +68,52 @@ async def test_scout_and_breaker_start_on_the_lighter_model(store: Store) -> Non
     assert brain.settings(Who.ORBIT).model == brain.settings(Who.BUILDER).model == FLASH
 
 
-async def test_effort_sets_thinking_and_tries_and_is_saved(store: Store) -> None:
-    brain, _ = brain_with(store, FakeProvider())
-    brain.save(Who.BUILDER, FLASH, Effort.DEEP)
-    again, _ = brain_with(store, FakeProvider())
-    assert again.settings(Who.BUILDER).effort == Effort.DEEP
-    assert (again.tries(Who.BUILDER), again.tries(Who.SCOUT)) == (5, 3)
-    again.save(Who.SCOUT, LITE, Effort.QUICK)
-    assert again.tries(Who.SCOUT) == 1
+async def test_effort_and_tries_are_separate_and_saved(store: Store) -> None:
+    provider = FakeProvider('{"answer": 1}')
+    brain, _ = brain_with(store, provider)
+    brain.save(Who.BUILDER, FLASH, "high", tries=5)
+    again, _ = brain_with(store, provider)
+    assert (again.settings(Who.BUILDER).effort, again.tries(Who.BUILDER)) == ("high", 5)
+    assert (again.tries(Who.SCOUT), again.settings(Who.BUILDER).count) == (3, 5)
+    await again.model(store.create_job("x"), Who.BUILDER).ask("q", Shape)
+    assert provider.asked[0].thinking == "high"
+
+
+def test_a_level_a_model_lacks_becomes_the_nearest_it_has() -> None:
+    catalog = FakeProvider.catalog
+    assert catalog.level(FLASH, "minimal") == "low"
+    assert catalog.level(FLASH, "xhigh") == "high"
+    assert catalog.level(LITE, "minimal") == "minimal"
+
+
+async def test_a_busy_model_falls_back_through_the_middle_one(store: Store) -> None:
+    provider = FakeProvider(*[TooBusy(None)] * 6, '{"answer": 1}')
+    brain, _ = brain_with(store, provider)
+    reply = await brain.model(store.create_job("x"), Who.BUILDER).ask("q", Shape)
+    assert reply.model == LITE
+    assert [ask.model for ask in provider.asked] == [FLASH] * 3 + [MIDDLE] * 3 + [LITE]
+
+
+async def test_a_used_up_day_is_not_waited_for_and_is_remembered(store: Store) -> None:
+    used_up = TooBusy(50_000, "daily quota")
+    provider = FakeProvider(used_up, used_up, '{"answer": 1}', '{"answer": 2}')
+    brain, waits = brain_with(store, provider)
+    job = store.create_job("x")
+    await brain.model(job, Who.BUILDER).ask("q", Shape)
+    await brain.model(job, Who.BUILDER).ask("q", Shape)
+    assert not waits
+    assert [ask.model for ask in provider.asked] == [FLASH, MIDDLE, LITE, LITE]
+
+
+async def test_calls_cost_money_and_stop_at_the_daily_limit(store: Store) -> None:
+    provider = FakeProvider('{"answer": 1}')
+    brain, _ = brain_with(store, provider, daily_usd=0.00001)
+    job = store.create_job("x")
+    await brain.model(job, Who.BUILDER).ask("q", Shape)
+    assert brain.cost(job) == brain.spent_today() > 0
+    with pytest.raises(OverBudget, match="paused"):
+        await brain.model(job, Who.BUILDER).ask("q", Shape)
+    assert "paused" in kinds(store) and len(provider.asked) == 1
 
 
 async def test_bad_json_is_asked_about_once_with_the_error(store: Store) -> None:
@@ -105,25 +144,25 @@ async def test_a_model_that_stays_busy_is_swapped_for_the_lighter_one(store: Sto
     brain, _ = brain_with(store, provider)
     job = store.create_job("x")
     reply = await brain.model(job, Who.BUILDER).ask("q", Shape)
-    assert reply.model == LITE
-    assert [ask.model for ask in provider.asked] == [FLASH, FLASH, FLASH, LITE]
+    assert reply.model == MIDDLE
+    assert [ask.model for ask in provider.asked] == [FLASH, FLASH, FLASH, MIDDLE]
     assert "model_switched" in kinds(store)
     assert brain.calls(job)[-1].switched_from == FLASH
 
 
 async def test_when_every_model_is_busy_it_says_so(store: Store) -> None:
-    brain, _ = brain_with(store, FakeProvider(*[TooBusy(1)] * (3 + 6)))
+    brain, _ = brain_with(store, FakeProvider(*[TooBusy(1)] * (3 + 3 + 6)))
     with pytest.raises(Unavailable, match="busy"):
         await brain.model(store.create_job("x"), Who.BUILDER).ask("q", Shape)
 
 
 async def test_the_last_model_is_given_longer_than_the_first(store: Store) -> None:
-    provider = FakeProvider(*[TooBusy(None)] * 8, '{"answer": 1}')
+    provider = FakeProvider(*[TooBusy(None)] * 11, '{"answer": 1}')
     brain, waits = brain_with(store, provider)
     reply = await brain.model(store.create_job("x"), Who.BUILDER).ask("q", Shape)
-    assert reply.model == LITE and len(provider.asked) == 9
+    assert reply.model == LITE and len(provider.asked) == 12
     # With nowhere else to go, it waits out about a minute of overload.
-    assert sum(waits[2:]) >= 60
+    assert sum(waits[4:]) >= 60
 
 
 async def test_other_errors_are_not_retried(store: Store) -> None:
@@ -185,8 +224,8 @@ async def test_a_model_that_hangs_is_swapped_at_once(store: Store) -> None:
     provider = FakeProvider(TooBusy(None, "no answer in time", slow=True), '{"answer": 1}')
     brain, waits = brain_with(store, provider)
     reply = await brain.model(store.create_job("x"), Who.BUILDER).ask("q", Shape)
-    assert reply.model == LITE and not waits
-    assert [ask.model for ask in provider.asked] == [FLASH, LITE]
+    assert reply.model == MIDDLE and not waits
+    assert [ask.model for ask in provider.asked] == [FLASH, MIDDLE]
 
 
 async def test_a_model_just_given_up_on_is_not_tried_again_for_a_while(store: Store) -> None:
@@ -195,7 +234,7 @@ async def test_a_model_just_given_up_on_is_not_tried_again_for_a_while(store: St
     job = store.create_job("x")
     await brain.model(job, Who.BUILDER).ask("q", Shape)
     await brain.model(job, Who.BUILDER).ask("q", Shape)
-    assert [ask.model for ask in provider.asked] == [FLASH, LITE, LITE]
+    assert [ask.model for ask in provider.asked] == [FLASH, MIDDLE, MIDDLE]
     assert brain.calls(job)[-1].switched_from == FLASH
 
 

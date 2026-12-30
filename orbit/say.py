@@ -39,6 +39,8 @@ def in_words(event: Event) -> str:
         case "waiting_for_ai":
             wait = f" for {data['seconds']}s" if "seconds" in data else ""
             said = f"waiting for the AI{wait}"
+        case "paused":
+            said = text
         case "model_switched":
             said = f"switched to {data['model']} because {data['instead_of']} is busy"
         case "contract":

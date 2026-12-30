@@ -1,4 +1,4 @@
-"""Which model each role uses, and how hard it tries."""
+"""How many of each role, which model, how hard it thinks and how often it tries."""
 
 from enum import StrEnum
 
@@ -12,23 +12,15 @@ class Who(StrEnum):
     BREAKER = "breaker"
 
 
-class Effort(StrEnum):
-    QUICK = "quick"
-    CAREFUL = "careful"
-    DEEP = "deep"
-
-
-# Both default models accept all three of these levels.
-THINKING = {Effort.QUICK: "low", Effort.CAREFUL: "medium", Effort.DEEP: "high"}
-TRIES = {Effort.QUICK: 1, Effort.CAREFUL: 3, Effort.DEEP: 5}
-
-FLASH = "gemini-3.8-flash"
-LITE = "gemini-3.5-flash-lite"
 COUNTS = {Who.SCOUT: 2, Who.BUILDER: 5, Who.BREAKER: 1}
 MOST_OF_A_KIND = 6
-DEFAULT_MODEL = {Who.ORBIT: FLASH, Who.BUILDER: FLASH, Who.SCOUT: LITE, Who.BREAKER: LITE}
+EFFORT = "medium"
+TRIES = 3
 
 
 class RoleSettings(Frozen):
     model: str
-    effort: Effort
+    # The model's own name for how hard to think, such as "low" or "high".
+    effort: str
+    tries: int = TRIES
+    count: int = 1

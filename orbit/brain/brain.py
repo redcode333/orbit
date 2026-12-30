@@ -5,22 +5,13 @@ import random
 import time
 from collections import deque
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
 from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
 from orbit.brain.provider import Ask, Image, Provider, ProviderError, Raw, Source, TooBusy
-from orbit.brain.settings import (
-    COUNTS,
-    DEFAULT_MODEL,
-    FLASH,
-    LITE,
-    THINKING,
-    TRIES,
-    Effort,
-    RoleSettings,
-    Who,
-)
+from orbit.brain.settings import COUNTS, EFFORT, TRIES, RoleSettings, Who
 from orbit.config import Limits, ModelLimits
 from orbit.db import now
 from orbit.models import Frozen
@@ -53,6 +44,10 @@ class OutOfTokens(BrainError):
     pass
 
 
+class OverBudget(BrainError):
+    pass
+
+
 class Call(Frozen):
     job_id: str
     role: Who
@@ -68,6 +63,7 @@ class ModelInfo(Frozen):
     name: str
     usable: bool
     why: str
+    levels: tuple[str, ...] = ()
 
 
 class Reply[T](Frozen):
@@ -146,7 +142,7 @@ class Brain:
         self.limits = limits
         self._sleep = sleep
         self._lines: dict[str, _Line] = {}
-        self._resting: dict[str, float] = {}
+        self._resting: dict[tuple[str, bool], float] = {}
         self._store: Store | None = None
 
     def attach(self, store: Store) -> None:
@@ -166,30 +162,39 @@ class Brain:
 
     async def models(self) -> list[ModelInfo]:
         """Every model we know of, marked usable only if its connector answers and offers it."""
-        known = [FLASH, LITE]
+        catalog = self.provider.catalog
+        known = [model.name for model in catalog.models]
         try:
             offered = await self.provider.models()
         except ProviderError as error:
             return [ModelInfo(name=name, usable=False, why=str(error)[:200]) for name in known]
-        return [
-            ModelInfo(
-                name=name, usable=name in offered, why="" if name in offered else "not offered"
+        found: list[ModelInfo] = []
+        for name in dict.fromkeys([*known, *offered]):
+            model = catalog.find(name)
+            found.append(
+                ModelInfo(
+                    name=name,
+                    usable=name in offered,
+                    why="" if name in offered else "not offered",
+                    levels=model.levels if model else (),
+                )
             )
-            for name in dict.fromkeys([*known, *offered])
-        ]
+        return found
 
     def settings(self, who: Who) -> RoleSettings:
-        row = self.store.db.one("select model, effort from settings where role=?", who)
+        row = self.store.db.one("select model, effort, tries from team where role=?", who)
         if row is None:
-            return RoleSettings(model=DEFAULT_MODEL[who], effort=Effort.CAREFUL)
-        return RoleSettings(model=row["model"], effort=Effort(row["effort"]))
+            model = self.provider.catalog.defaults[who]
+            effort = self.provider.catalog.level(model, EFFORT)
+            return RoleSettings(model=model, effort=effort, tries=TRIES, count=self.count(who))
+        return RoleSettings(**dict(row), count=self.count(who))
 
-    def save(self, who: Who, model: str, effort: Effort) -> None:
+    def save(self, who: Who, model: str, effort: str, tries: int = TRIES) -> None:
         with self.store.db.change() as change:
-            change.execute("insert or replace into settings values(?,?,?)", who, model, effort)
+            change.execute("insert or replace into team values(?,?,?,?)", who, model, effort, tries)
 
     def tries(self, who: Who) -> int:
-        return TRIES[self.settings(who).effort]
+        return self.settings(who).tries
 
     def count(self, who: Who) -> int:
         """The most helpers of this kind a job may use. Orbit is always one."""
@@ -205,6 +210,23 @@ class Brain:
     def option(self, name: str, value: str) -> None:
         with self.store.db.change() as change:
             change.execute("insert or replace into options values(?,?)", name, value)
+
+    def daily_limit(self) -> float:
+        row = self.store.db.one("select value from options where name='daily_limit'")
+        return float(row["value"]) if row else self.limits.daily_usd
+
+    def spent_today(self) -> float:
+        """What today's calls cost at list price, by the UTC day."""
+        row = self.store.db.one(
+            "select coalesce(sum(usd), 0) as total from spend where time>=?", now()[:10]
+        )
+        return float(row["total"])
+
+    def cost(self, job_id: str) -> float:
+        row = self.store.db.one(
+            "select coalesce(sum(usd), 0) as total from spend where job_id=?", job_id
+        )
+        return float(row["total"])
 
     # Records
 
@@ -236,18 +258,21 @@ class Brain:
         search: bool,
     ) -> tuple[Raw, str]:
         settings = self.settings(caller.who)
+        catalog = self.provider.catalog
         first = settings.model
-        choices = [first] if first == LITE else [first, LITE]
-        # A model that just failed is skipped, unless there is nothing else.
+        choices = catalog.chain(first)
+        # A model that just failed is skipped, unless there is nothing else. Searching has a
+        # quota of its own, so it rests apart from asking.
         now_ = time.monotonic()
-        choices = [c for c in choices if self._resting.get(c, 0) <= now_] or choices[-1:]
+        awake = [c for c in choices if self._resting.get((c, search), 0) <= now_]
+        choices = tuple(awake) or choices[-1:]
         last = ""
         for model in choices:
             ask = Ask(
                 model=model,
                 system=system,
                 prompt=prompt,
-                thinking=THINKING[settings.effort],
+                thinking=catalog.level(model, settings.effort),
                 images=images,
                 schema_=schema,
                 search=search,
@@ -259,19 +284,30 @@ class Brain:
             for attempt in range(most):
                 if self.used(caller.job_id) >= self.limits.job_token_limit:
                     raise OutOfTokens(f"the job used its {self.limits.job_token_limit} tokens")
+                self._check_budget(caller)
                 try:
                     return await self._queued(caller, ask, switched), model
                 except TooBusy as busy:
                     last = str(busy)
+                    # Asked to wait longer than we would: a day's quota is used up.
+                    spent = (busy.wait or 0) > MOST_WAIT
                     hung = busy.slow and model != choices[-1]
-                    if attempt + 1 == most or hung:
-                        self._resting[model] = time.monotonic() + REST_SECONDS
+                    if attempt + 1 == most or hung or spent:
+                        rest = busy.wait if spent and busy.wait else REST_SECONDS
+                        self._resting[(model, search)] = time.monotonic() + rest
                         break
-                    wait = min(busy.wait or 2.0 ** (attempt + 1), MOST_WAIT)
-                    wait *= 1 + random.random() / 4
+                    wait = busy.wait or 2.0 ** (attempt + 1)
+                    wait = min(wait, MOST_WAIT) * (1 + random.random() / 4)
                     self._event(caller, "waiting_for_ai", model=model, seconds=round(wait, 1))
                     await self._sleep(wait)
         raise Unavailable(f"the AI is busy: {' and '.join(choices)} refused ({last[:200]})")
+
+    def _check_budget(self, caller: Model) -> None:
+        limit = self.daily_limit()
+        if self.spent_today() >= limit:
+            why = f"paused: today's limit of ${limit:g} is reached"
+            self._event(caller, "paused", text=why)
+            raise OverBudget(why)
 
     async def _queued(self, caller: Model, ask: Ask, switched: str | None) -> Raw:
         line = self._lines.get(ask.model)
@@ -316,6 +352,12 @@ class Brain:
                 raw.output_tokens,
                 round(seconds, 3),
                 now(),
+            )
+            usd = self.provider.catalog.cost(
+                model, raw.input_tokens, raw.output_tokens, datetime.now(UTC).date()
+            )
+            change.execute(
+                "insert into spend(job_id, usd, time) values(?,?,?)", caller.job_id, usd, now()
             )
             change.event(
                 caller.job_id,

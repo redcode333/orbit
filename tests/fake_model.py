@@ -3,12 +3,15 @@
 import asyncio
 from collections.abc import Callable
 
+from orbit.brain.gemini import CATALOG
 from orbit.brain.provider import Ask, Raw
 
 Answer = str | Raw | Exception | Callable[[Ask], str]
 
 
 class FakeProvider:
+    catalog = CATALOG
+
     def __init__(self, *answers: Answer) -> None:
         self.answers = list(answers)
         self.asked: list[Ask] = []
@@ -23,7 +26,7 @@ class FakeProvider:
     async def models(self) -> list[str]:
         if self.broken:
             raise self.broken
-        return ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
+        return [model.name for model in self.catalog.models]
 
     async def send(self, ask: Ask) -> Raw:
         self.asked.append(ask)

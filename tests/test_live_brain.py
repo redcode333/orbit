@@ -10,9 +10,8 @@ import httpx
 import pytest
 from pydantic import BaseModel
 
-from orbit.brain.gemini import Gemini
+from orbit.brain.gemini import FLASH, LITE, Gemini
 from orbit.brain.provider import Ask
-from orbit.brain.settings import FLASH, LITE
 from orbit.bridge.connect import gateway, listed
 from orbit.memory.memory import Memory
 from orbit.memory.pinecone import Pinecone
