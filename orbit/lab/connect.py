@@ -1,4 +1,4 @@
-"""Build a lab on the owner's Fly account from the token in the environment or .env."""
+"""Build a lab on the owner's Fly account from the token in the environment or a .env file."""
 
 import os
 from pathlib import Path

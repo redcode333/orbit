@@ -4,7 +4,6 @@ import asyncio
 import secrets
 import time
 from collections.abc import AsyncGenerator
-from pathlib import Path
 
 import httpx
 import pytest
@@ -16,9 +15,10 @@ from orbit.bridge.connect import gateway, listed
 from orbit.memory.memory import Memory
 from orbit.memory.pinecone import Pinecone
 from orbit.memory.record import Kind, Record
+from orbit.paths import data_dir
 
 pytestmark = pytest.mark.live
-ENV = Path(__file__).parent.parent / ".env"
+ENV = data_dir() / ".env"
 
 
 class Sum(BaseModel):

@@ -33,6 +33,7 @@ from orbit.memory.off import Off
 from orbit.memory.pinecone import Pinecone
 from orbit.memory.record import Backend, MemoryDown
 from orbit.models import Role
+from orbit.paths import data_dir, move_data
 
 PORT = 8377
 KEYS = ".orbit-keys.json"
@@ -45,7 +46,7 @@ class StartError(Exception):
 
 
 def owner_key(folder: Path) -> str:
-    """Made once and kept in a file that git ignores."""
+    """Made once and kept in the data folder."""
     path = folder / KEYS
     if path.is_file():
         return str(json.loads(path.read_text())["owner"])
@@ -77,12 +78,15 @@ async def _backend(
 async def running(
     folder: Path, local_memory: bool, say: Callable[[str], None]
 ) -> AsyncGenerator[tuple[Engine, Brain, Memory]]:
-    """Everything Orbit needs, built from the folder's orbit.toml, .env and database."""
+    """Everything Orbit needs: the folder's orbit.toml, and the data folder's .env and database."""
     limits_file = folder / "orbit.toml"
     limits = load_limits(limits_file) if limits_file.is_file() else Limits()
-    database = folder / "orbit.db"
+    data = data_dir()
+    if moved := move_data(folder, data):
+        say(f"moved {', '.join(moved)} to {data}")
+    database = data / "orbit.db"
     owner = owner_id(database)
-    env = folder / ".env"
+    env = data / ".env"
     async with httpx.AsyncClient() as http, gateway(env, http) as base:
         found = await listed(http, base)
         if "gemini" not in found:
@@ -96,7 +100,7 @@ async def running(
             board = Board(brain, memory)
             engine = Engine(
                 database,
-                Swarm(brain, memory, keep=folder / "jobs"),
+                Swarm(brain, memory, keep=data / "jobs"),
                 {
                     Role.SCOUT: Scout(brain, board),
                     Role.BUILDER: Builder(brain, board),
@@ -117,9 +121,8 @@ async def running(
 
 
 async def serve(folder: Path, port: int, local_memory: bool, say: Callable[[str], None]) -> None:
-    key = owner_key(folder)
     async with running(folder, local_memory, say) as (engine, brain, memory):
-        app = create_app(engine, key, brain=brain, memory=memory)
+        app = create_app(engine, owner_key(data_dir()), brain=brain, memory=memory)
         config = uvicorn.Config(
             app, host="127.0.0.1", port=port, log_level="warning", timeout_graceful_shutdown=2
         )

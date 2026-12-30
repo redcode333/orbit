@@ -12,6 +12,7 @@ from orbit.config import Limits
 from orbit.identity import owner_id
 from orbit.lab.connect import fly_lab
 from orbit.lab.lab import Lab
+from orbit.paths import data_dir
 
 ROOT = Path(__file__).parent.parent
 RUNS = 10
@@ -26,7 +27,9 @@ async def one(lab: Lab) -> float:
 
 
 async def measure(spares: int) -> list[float]:
-    lab = fly_lab(ROOT / ".env", Limits(spare_copies=spares), owner_id(ROOT / "orbit.db"))
+    lab = fly_lab(
+        data_dir() / ".env", Limits(spare_copies=spares), owner_id(data_dir() / "orbit.db")
+    )
     await lab.start()
     times: list[float] = []
     try:

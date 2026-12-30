@@ -12,6 +12,7 @@ from orbit.config import load_limits
 from orbit.identity import owner_id
 from orbit.lab.connect import fly_lab
 from orbit.lab.lab import Lab, OnEvent
+from orbit.paths import data_dir
 
 ROOT = Path(__file__).parent.parent
 HONEST = "print(sum(range(100)))\n"
@@ -34,7 +35,9 @@ async def main() -> None:
     def event(kind: str, sprite: str, seconds: float) -> None:
         say(f"{sprite:<28} {kind:<9} {seconds:6.2f}s")
 
-    lab = fly_lab(ROOT / ".env", load_limits(ROOT / "orbit.toml"), owner_id(ROOT / "orbit.db"))
+    lab = fly_lab(
+        data_dir() / ".env", load_limits(ROOT / "orbit.toml"), owner_id(data_dir() / "orbit.db")
+    )
     say("starting: cleaning up, checking the golden Sprite, forking spares")
     await lab.start()
     try:

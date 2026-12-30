@@ -19,6 +19,7 @@ from pathlib import Path
 from orbit.app import PORT, owner_key
 from orbit.client import ask
 from orbit.models import Event
+from orbit.paths import data_dir
 from orbit.say import in_words
 
 ROOT = Path(__file__).parent.parent
@@ -60,7 +61,7 @@ def stop(process: subprocess.Popen[bytes], log: Path) -> None:
 
 
 def rows(sql: str, *values: object) -> list[sqlite3.Row]:
-    with closing(sqlite3.connect(ROOT / "orbit.db")) as db:
+    with closing(sqlite3.connect(data_dir() / "orbit.db")) as db:
         db.row_factory = sqlite3.Row
         return db.execute(sql, values).fetchall()
 
@@ -113,7 +114,7 @@ async def run(name: str) -> None:
             print(f"{time.monotonic() - began:7.1f}s  {line}", flush=True)
 
         async with asyncio.timeout(420):
-            await ask(URL, owner_key(ROOT), JOBS[name], show)
+            await ask(URL, owner_key(data_dir()), JOBS[name], show)
         job_id = rows("select id from jobs order by rowid desc limit 1")[0]["id"]
         await settle(job_id)
         report(name, job_id)

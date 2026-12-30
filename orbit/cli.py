@@ -15,6 +15,7 @@ from orbit.bridge.connect import gateway, listed
 from orbit.client import ask
 from orbit.memory.pinecone import Pinecone
 from orbit.memory.record import MemoryDown
+from orbit.paths import data_dir, move_data
 
 
 def say(text: str) -> None:
@@ -53,9 +54,9 @@ async def settings(url: str, key: str, args: argparse.Namespace) -> None:
         say(f"daily limit: ${options['daily_usd']:g}")
 
 
-async def connectors(folder: Path) -> bool:
+async def connectors(data: Path) -> bool:
     """Show which connectors answer. True if both of ours work."""
-    async with httpx.AsyncClient() as http, gateway(folder / ".env", http) as base:
+    async with httpx.AsyncClient() as http, gateway(data / ".env", http) as base:
         found = await listed(http, base)
         fine = True
         for name in ("gemini", "pinecone"):
@@ -99,18 +100,26 @@ def main() -> None:
     team.add_argument("--always-all", choices=["on", "off"])
     team.add_argument("--daily-usd", type=float)
     args = parser.parse_args()
-    logging.basicConfig(level=logging.WARNING, format="%(name)s: %(message)s")
     folder = Path.cwd()
+    data = data_dir()
+    move_data(folder, data)
+    handlers: list[logging.Handler] = [logging.StreamHandler()]
+    if args.command == "serve":
+        (data / "logs").mkdir(exist_ok=True)
+        handlers.append(logging.FileHandler(data / "logs" / "orbit.log", encoding="utf-8"))
+    logging.basicConfig(
+        level=logging.WARNING, format="%(asctime)s %(name)s: %(message)s", handlers=handlers
+    )
     try:
         if args.command == "serve":
             asyncio.run(serve(folder, args.port, args.local_memory, say))
         elif args.command == "ask":
             url = f"http://127.0.0.1:{args.port}"
-            asyncio.run(ask(url, owner_key(folder), args.request, say, typed))
+            asyncio.run(ask(url, owner_key(data), args.request, say, typed))
         elif args.command == "settings":
             url = f"http://127.0.0.1:{args.port}"
-            asyncio.run(settings(url, owner_key(folder), args))
-        elif not asyncio.run(connectors(folder)):
+            asyncio.run(settings(url, owner_key(data), args))
+        elif not asyncio.run(connectors(data)):
             raise SystemExit(1)
     except httpx.ConnectError:
         raise SystemExit("could not connect. Is `orbit serve` running?") from None

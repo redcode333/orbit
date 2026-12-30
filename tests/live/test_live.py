@@ -21,15 +21,23 @@ from orbit.lab.golden import golden_name
 from orbit.lab.lab import PREFIX, Lab
 from orbit.lab.report import Report
 from orbit.models import Done, Finding, Outcome, Role, Task
+from orbit.paths import data_dir
 from orbit.states import JobState
 
 from ..crash import crashing
 from ..scripted import Scripted, one_round, reach, spec, succeed
 
 ROOT = Path(__file__).parent.parent.parent
-OWNER = owner_id(ROOT / "orbit.db")
-MINE = f"{PREFIX}{OWNER}-"
 pytestmark = [pytest.mark.live, pytest.mark.asyncio(loop_scope="module")]
+
+
+# Read only when a live test runs: collecting tests must not create a database.
+def owner() -> str:
+    return owner_id(data_dir() / "orbit.db")
+
+
+def mine() -> str:
+    return f"{PREFIX}{owner()}-"
 
 
 async def eventually(check: object, seconds: float = 120) -> None:
@@ -39,7 +47,7 @@ async def eventually(check: object, seconds: float = 120) -> None:
 
 
 async def sprites() -> list[str]:
-    cloud = FlyClient(read_token(ROOT / ".env"), MINE)
+    cloud = FlyClient(read_token(data_dir() / ".env"), mine())
     try:
         return await cloud.list_names()
     finally:
@@ -48,7 +56,7 @@ async def sprites() -> list[str]:
 
 @pytest_asyncio.fixture(scope="module", loop_scope="module")
 async def lab() -> AsyncGenerator[Lab]:
-    lab = fly_lab(ROOT / ".env", Limits(), OWNER)
+    lab = fly_lab(data_dir() / ".env", Limits(), owner())
     await lab.start()
     yield lab
     await lab.close()
@@ -234,9 +242,11 @@ CRASH = """
     from orbit.config import Limits
     from orbit.identity import owner_id
     from orbit.lab.connect import fly_lab
+    from orbit.paths import data_dir
 
     async def main():
-        lab = fly_lab(Path(".env"), Limits(spare_copies=1), owner_id(Path("orbit.db")))
+        data = data_dir()
+        lab = fly_lab(data / ".env", Limits(spare_copies=1), owner_id(data / "orbit.db"))
         await lab.start()
         async with lab.copy("crash", "test") as copy:
             running = asyncio.create_task(copy.run("sleep 200", 220))
@@ -255,15 +265,15 @@ async def test_after_a_kill_the_next_start_removes_the_leftovers(lab: Lab) -> No
         (abandoned,) = said
     assert abandoned in await sprites(), "the killed run left nothing to clean up"
 
-    fresh = fly_lab(ROOT / ".env", Limits(), OWNER)
+    fresh = fly_lab(data_dir() / ".env", Limits(), owner())
     await fresh.start()
     try:
         assert abandoned not in await sprites()
 
         async def only_golden_and_spares() -> bool:
             names = await sprites()
-            golden = golden_name(MINE)
-            spares = [n for n in names if n.startswith(f"{MINE}copy-")]
+            golden = golden_name(mine())
+            spares = [n for n in names if n.startswith(f"{mine()}copy-")]
             return golden in names and len(spares) == 3 and len(names) == 4
 
         with suppress(TimeoutError):
@@ -271,4 +281,4 @@ async def test_after_a_kill_the_next_start_removes_the_leftovers(lab: Lab) -> No
         assert await only_golden_and_spares(), await sprites()
     finally:
         await fresh.close()
-    assert await sprites() == [golden_name(MINE)]
+    assert await sprites() == [golden_name(mine())]
