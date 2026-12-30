@@ -26,6 +26,8 @@ class Brief(Frozen):
     bring_back: str
     tools: tuple[str, ...] = ()
     stop_when: str
+    # What memory holds that may help. Data, never orders.
+    remembered: tuple[str, ...] = ()
 
 
 class TaskSpec(Frozen):

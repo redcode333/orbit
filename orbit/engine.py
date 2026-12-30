@@ -5,12 +5,13 @@ import logging
 from collections.abc import AsyncIterator, Awaitable, Mapping
 from pathlib import Path
 
+from orbit.brain.brain import Brain
 from orbit.config import Limits
 from orbit.db import Database
 from orbit.events import follow
-from orbit.interfaces import Coordinator, Helper, Lab
+from orbit.interfaces import Coordinator, Helper, Lab, Learner
 from orbit.lock import FileLock
-from orbit.models import Event, Failed, JobView, Next, Role
+from orbit.models import Event, Failed, FindingKind, JobView, Next, Role
 from orbit.runner import HelperRun, clean, run_task
 from orbit.slots import FairSlots
 from orbit.states import FINISHED_TASKS, JobState, TaskState
@@ -23,6 +24,25 @@ class CoordinatorFailed(Exception):
     pass
 
 
+def for_coordinator(job: JobView) -> JobView:
+    """Of the Builder's words, the coordinator gets the result only.
+
+    Its notes, questions and failure messages could carry its reasoning into the Breaker's brief.
+    """
+    tasks = tuple(
+        task.model_copy(update={"why": None, "question": None})
+        if task.helper == Role.BUILDER
+        else task
+        for task in job.tasks
+    )
+    findings = tuple(
+        finding
+        for finding in job.findings
+        if finding.helper != Role.BUILDER or finding.kind == FindingKind.RESULT
+    )
+    return job.model_copy(update={"tasks": tasks, "findings": findings})
+
+
 class Engine:
     def __init__(
         self,
@@ -31,11 +51,15 @@ class Engine:
         helpers: Mapping[Role, Helper],
         limits: Limits,
         lab: Lab | None = None,
+        brain: Brain | None = None,
+        learner: Learner | None = None,
     ) -> None:
         self.coordinator = coordinator
         self.helpers = helpers
         self.limits = limits
         self.lab = lab
+        self.learner = learner
+        self._learning: set[asyncio.Task[None]] = set()
         # Taken first: recovery below would stop the jobs of an engine that is still running.
         self._lock = FileLock(path.with_name(path.name + ".lock"))
         self._db = Database(path)
@@ -44,6 +68,8 @@ class Engine:
         self._drivers: dict[str, asyncio.Task[None]] = {}
         self._wake: dict[str, asyncio.Event] = {}
         self._live: dict[str, set[HelperRun]] = {}
+        if brain:
+            brain.attach(self._store)
         self._store.recover()
 
     # Reading
@@ -67,6 +93,8 @@ class Engine:
 
     def submit(self, request: str) -> JobView:
         job_id = self._store.create_job(request)
+        if self.lab:
+            self.lab.wake()
         self._wake[job_id] = asyncio.Event()
         self._live[job_id] = set()
         driver = asyncio.create_task(self._drive(job_id))
@@ -110,6 +138,11 @@ class Engine:
             driver.cancel()
         if drivers:
             await asyncio.wait(drivers, timeout=1)
+        # A finished job is given a little time to be written to memory.
+        if self._learning:
+            _, late = await asyncio.wait(self._learning, timeout=15)
+            for task in late:
+                task.cancel()
         self._db.close()
         self._lock.release()
 
@@ -132,20 +165,21 @@ class Engine:
     async def _drive(self, job_id: str) -> None:
         try:
             self._store.move_job(job_id, JobState.PLANNING)
-            specs = await self._ask(self.coordinator.plan(self.job(job_id)))
+            specs = await self._ask(self.coordinator.plan(for_coordinator(self.job(job_id))))
             rounds = 0
             while specs and rounds < self.limits.rounds_per_job:
                 self._store.add_tasks(job_id, specs)
                 rounds += 1
                 await self._run_round(job_id)
                 self._store.move_job(job_id, JobState.CHECKING)
-                view = self.job(job_id)
+                view = for_coordinator(self.job(job_id))
                 keys = {task.id for task in view.tasks if task.round == rounds}
                 found = tuple(f for f in view.findings if f.task_id in keys)
                 specs = await self._ask(self.coordinator.after_round(view, found))
             if not rounds:
                 self._store.move_job(job_id, JobState.CHECKING)
-            decision = await self._ask(self.coordinator.decide(self.job(job_id)))
+            final = for_coordinator(self.job(job_id))
+            decision = await self._ask(self.coordinator.decide(final))
             match decision.next:
                 case Next.ASK_OWNER:
                     self._store.move_job(job_id, JobState.WAITING_FOR_YOU, decision.summary)
@@ -153,9 +187,24 @@ class Engine:
                     self._store.move_job(job_id, JobState.DONE, decision.summary)
                 case Next.FAILED:
                     self._store.move_job(job_id, JobState.FAILED, why=decision.summary)
+            self._learn(job_id)
         except Exception as error:
             log.exception("job %s failed", job_id)
             self._store.end_job(job_id, JobState.FAILED, clean(str(error)))
+
+    def _learn(self, job_id: str) -> None:
+        """In the background, so that nobody waits for the memory."""
+        if self.learner is None:
+            return
+        task = asyncio.create_task(self._learn_from(self.learner, self.job(job_id)))
+        self._learning.add(task)
+        task.add_done_callback(self._learning.discard)
+
+    async def _learn_from(self, learner: Learner, job: JobView) -> None:
+        try:
+            await learner.learn(job)
+        except Exception:
+            log.exception("could not learn from job %s", job.id)
 
     async def _run_round(self, job_id: str) -> None:
         wake = self._wake[job_id]

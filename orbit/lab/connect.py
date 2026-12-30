@@ -14,16 +14,23 @@ class NoToken(Exception):
     pass
 
 
-def read_token(env_file: Path) -> str:
-    if token := os.environ.get(TOKEN):
-        return token
+def read_setting(env_file: Path, wanted: str) -> str:
+    """From the environment, or failing that from the .env file."""
+    if value := os.environ.get(wanted):
+        return value
     if env_file.is_file():
         for line in env_file.read_text(encoding="utf-8").splitlines():
             name, _, value = line.partition("=")
-            if name.strip() == TOKEN and value.strip():
+            if name.strip() == wanted and value.strip():
                 return value.strip().strip("'\"")
-    raise NoToken(f"set {TOKEN}, or put it in {env_file}")
+    raise NoToken(f"set {wanted}, or put it in {env_file}")
 
 
-def fly_lab(env_file: Path, limits: Limits) -> Lab:
-    return Lab(FlyClient(read_token(env_file), PREFIX), limits, PREFIX)
+def read_token(env_file: Path) -> str:
+    return read_setting(env_file, TOKEN)
+
+
+def fly_lab(env_file: Path, limits: Limits, owner: str) -> Lab:
+    """Everything this owner makes has their id in its name, and nothing else is ever touched."""
+    prefix = f"{PREFIX}{owner}-"
+    return Lab(FlyClient(read_token(env_file), prefix), limits, prefix)

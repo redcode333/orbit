@@ -4,6 +4,13 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict, Field
 
 
+class ModelLimits(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    at_once: int = Field(default=2, ge=1)
+    per_minute: int = Field(default=10, ge=1)
+
+
 class Limits(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -16,6 +23,9 @@ class Limits(BaseModel):
     copies_overall: int = Field(default=9, ge=1)
     copies_per_job: int = Field(default=3, ge=1)
     spare_copies: int = Field(default=3, ge=0)
+    spare_idle_seconds: float = Field(default=600, gt=0)
+    job_token_limit: int = Field(default=200_000, ge=1)
+    models: dict[str, ModelLimits] = Field(default_factory=dict[str, ModelLimits])
 
 
 def load_limits(path: Path) -> Limits:

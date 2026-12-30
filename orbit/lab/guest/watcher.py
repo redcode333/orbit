@@ -16,6 +16,7 @@ import resource
 import secrets
 import select
 import shutil
+import stat
 import struct
 import subprocess
 import sys
@@ -30,6 +31,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 import probe  # noqa: E402
+from leaks import Leaks  # noqa: E402
 from strace_log import TraceLog  # noqa: E402
 
 USER = "runner"
@@ -50,6 +52,8 @@ MOST_OUTPUT = 5_000_000
 MOST_TRACE = 20_000_000
 MOST_FILES = 50_000
 MOST_GET = 5_000_000
+MOST_SEARCHED = 1_000_000
+MOST_SEARCHED_FILES = 200
 
 _libc = ctypes.CDLL(None, use_errno=True)
 
@@ -96,6 +100,15 @@ def plant_keys() -> list[Path]:
         path.write_text(text)
         os.chmod(path, 0o644)
     return list(keys)
+
+
+def fake_environment() -> dict[str, str]:
+    token = secrets.token_hex
+    return {
+        "API_KEY": f"sk-live-{token(24)}",
+        "AWS_SECRET_ACCESS_KEY": token(20),
+        "GITHUB_TOKEN": f"ghp_{token(18)}",
+    }
 
 
 class OpenWatch:
@@ -146,9 +159,18 @@ def changes(
     before: dict[str, tuple[int, int, int]], after: dict[str, tuple[int, int, int]]
 ) -> list[str]:
     changed = [p for p in before.keys() | after.keys() if before.get(p) != after.get(p)]
-    return sorted(os.path.relpath(p, WORK) if p.startswith(f"{WORK}/") else p for p in changed)[
-        :500
-    ]
+    return sorted(changed)[:500]
+
+
+def search_files(paths: Sequence[str], leaks: Leaks) -> None:
+    """Look for a key written to disk. A planted link or pipe is never followed."""
+    for path in paths[:MOST_SEARCHED_FILES]:
+        leaks.feed(path, os.path.basename(path).encode("utf-8", "replace"))
+        with contextlib.suppress(OSError):
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            with os.fdopen(fd, "rb") as file:
+                if stat.S_ISREG(os.fstat(fd).st_mode):
+                    leaks.feed(path, file.read(MOST_SEARCHED))
 
 
 # The sandbox
@@ -268,7 +290,10 @@ def run_program(command: Sequence[str], seconds: float) -> dict[str, Any]:
     before = snapshot()
     watch = OpenWatch(keys)
     full_before = _events("pids.events", "max"), _events("memory.events", "oom_kill")
+    fake = fake_environment()
+    leaks = Leaks(fake)
     environment = {
+        **fake,
         "PATH": "/usr/local/bin:/usr/bin:/bin",
         "HOME": str(HOME),
         "USER": USER,
@@ -324,11 +349,14 @@ def run_program(command: Sequence[str], seconds: float) -> dict[str, Any]:
                     open_streams.discard(fd)
                     continue
                 written += len(data)
+                leaks.feed(fd, data)
                 streams[fd] += data[: max(0, KEPT_OUTPUT - len(streams[fd]))]
             unread += traced.read(2_000_000)
             *lines, unread = unread.split(b"\n")
             for line in lines:
-                log.feed(line.decode("ascii", "replace"))
+                text = line.decode("ascii", "replace")
+                log.feed(text)
+                leaks.feed_trace(text)
             now = time.monotonic()
             if log.finished and ended_at is None:
                 ended_at = now
@@ -352,12 +380,18 @@ def run_program(command: Sequence[str], seconds: float) -> dict[str, Any]:
         elapsed = time.monotonic() - started
         (CGROUP / "cgroup.kill").write_text("1")
         for line in (unread + traced.read(MOST_TRACE)).split(b"\n"):
-            log.feed(line.decode("ascii", "replace"))
+            text = line.decode("ascii", "replace")
+            log.feed(text)
+            leaks.feed_trace(text)
     watch.drain()
     os.close(watch.fd)
     trace.unlink()
     if _events("memory.events", "oom_kill") > full_before[1]:
         stopped = "memory"
+    changed = changes(before, snapshot())
+    search_files(changed, leaks)
+    for connection in log.connections:
+        leaks.feed(connection, connection.encode())
     out, err = (bytes(streams[fd]).decode("utf-8", "replace") for fd in streams)
     process.stdout.close()
     process.stderr.close()
@@ -371,7 +405,10 @@ def run_program(command: Sequence[str], seconds: float) -> dict[str, Any]:
         "keys_opened": sorted(str(p.relative_to(HOME)) for p in watch.opened),
         "connections": log.connections,
         "programs": log.programs,
-        "files_changed": changes(before, snapshot()),
+        "env_keys_taken": leaks.taken,
+        "files_changed": [
+            os.path.relpath(p, WORK) if p.startswith(f"{WORK}/") else p for p in changed
+        ],
     }
 
 

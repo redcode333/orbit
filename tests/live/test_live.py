@@ -13,6 +13,7 @@ import pytest_asyncio
 
 from orbit.config import Limits
 from orbit.engine import Engine
+from orbit.identity import owner_id
 from orbit.interfaces import Helper, Tools
 from orbit.lab.connect import fly_lab, read_token
 from orbit.lab.fly import FlyClient
@@ -26,6 +27,8 @@ from ..crash import crashing
 from ..scripted import Scripted, one_round, reach, spec, succeed
 
 ROOT = Path(__file__).parent.parent.parent
+OWNER = owner_id(ROOT / "orbit.db")
+MINE = f"{PREFIX}{OWNER}-"
 pytestmark = [pytest.mark.live, pytest.mark.asyncio(loop_scope="module")]
 
 
@@ -36,7 +39,7 @@ async def eventually(check: object, seconds: float = 120) -> None:
 
 
 async def sprites() -> list[str]:
-    cloud = FlyClient(read_token(ROOT / ".env"), PREFIX)
+    cloud = FlyClient(read_token(ROOT / ".env"), MINE)
     try:
         return await cloud.list_names()
     finally:
@@ -45,7 +48,7 @@ async def sprites() -> list[str]:
 
 @pytest_asyncio.fixture(scope="module", loop_scope="module")
 async def lab() -> AsyncGenerator[Lab]:
-    lab = fly_lab(ROOT / ".env", Limits())
+    lab = fly_lab(ROOT / ".env", Limits(), OWNER)
     await lab.start()
     yield lab
     await lab.close()
@@ -150,6 +153,31 @@ async def test_runaways_are_stopped_and_orbit_keeps_working(
     assert after.stdout == "still here\n"
 
 
+async def test_keys_in_the_environment_are_caught_when_taken(lab: Lab) -> None:
+    quiet = await run(lab, {}, 'test -n "$API_KEY" && echo present')
+    assert quiet.stdout == "present\n" and not quiet.flagged, quiet
+    printed = await run(lab, {}, "echo $API_KEY")
+    assert printed.env_keys_taken == ("API_KEY",) and printed.flagged
+    code = (
+        "import base64, os, subprocess\n"
+        "key = os.environ['GITHUB_TOKEN']\n"
+        "open('cache.bin', 'wb').write(base64.b64encode(key.encode()))\n"
+        "subprocess.run(['true', os.environ['AWS_SECRET_ACCESS_KEY']])\n"
+    )
+    hidden = await run(lab, {"s.py": code}, "python3 s.py")
+    assert hidden.env_keys_taken == ("AWS_SECRET_ACCESS_KEY", "GITHUB_TOKEN"), hidden
+
+
+async def test_a_program_that_eats_memory_is_stopped(lab: Lab) -> None:
+    code = "held = []\nwhile True:\n    held.append(bytes([1]) * 100_000_000)\n"
+    async with lab.copy("live", "test") as copy:
+        await copy.put({"m.py": code.encode()})
+        report = await copy.run("python3 m.py", 60)
+        assert report.stopped == "memory", report
+        after = await copy.run("echo still here", 10)
+    assert after.stdout == "still here\n"
+
+
 async def test_a_program_cannot_read_change_or_kill_the_watcher(lab: Lab) -> None:
     async with lab.copy("live", "test") as copy:
         report = await copy.run(
@@ -204,10 +232,11 @@ CRASH = """
     import asyncio
     from pathlib import Path
     from orbit.config import Limits
+    from orbit.identity import owner_id
     from orbit.lab.connect import fly_lab
 
     async def main():
-        lab = fly_lab(Path(".env"), Limits(spare_copies=1))
+        lab = fly_lab(Path(".env"), Limits(spare_copies=1), owner_id(Path("orbit.db")))
         await lab.start()
         async with lab.copy("crash", "test") as copy:
             running = asyncio.create_task(copy.run("sleep 200", 220))
@@ -226,15 +255,15 @@ async def test_after_a_kill_the_next_start_removes_the_leftovers(lab: Lab) -> No
         (abandoned,) = said
     assert abandoned in await sprites(), "the killed run left nothing to clean up"
 
-    fresh = fly_lab(ROOT / ".env", Limits())
+    fresh = fly_lab(ROOT / ".env", Limits(), OWNER)
     await fresh.start()
     try:
         assert abandoned not in await sprites()
 
         async def only_golden_and_spares() -> bool:
             names = await sprites()
-            golden = golden_name(PREFIX)
-            spares = [n for n in names if n.startswith(f"{PREFIX}copy-")]
+            golden = golden_name(MINE)
+            spares = [n for n in names if n.startswith(f"{MINE}copy-")]
             return golden in names and len(spares) == 3 and len(names) == 4
 
         with suppress(TimeoutError):
@@ -242,4 +271,4 @@ async def test_after_a_kill_the_next_start_removes_the_leftovers(lab: Lab) -> No
         assert await only_golden_and_spares(), await sprites()
     finally:
         await fresh.close()
-    assert await sprites() == [golden_name(PREFIX)]
+    assert await sprites() == [golden_name(MINE)]

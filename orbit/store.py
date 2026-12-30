@@ -272,6 +272,13 @@ class Store:
                 seconds=round(float(seconds), 3),
             )
 
+    def job_event(self, job_id: str, kind: str, **data: str | int | float | None) -> None:
+        """An event from the brain or the memory. Nothing is added to a stopped job."""
+        if self.db.closing or self.state(job_id) == JobState.STOPPED:
+            return
+        with self.db.change() as change:
+            change.event(job_id, kind, **data)
+
     # Parts of a change
 
     def _move_job(
@@ -329,11 +336,11 @@ class Store:
                 raise BadPlan(f"task {spec.key} was given a finding that is not from this job")
             finding = findings[note]
             if (
-                spec.helper == Role.BREAKER
+                spec.helper != Role.BUILDER
                 and finding.helper == Role.BUILDER
                 and finding.kind != FindingKind.RESULT
             ):
-                raise BadPlan("breaker may only be given builder's result")
+                raise BadPlan(f"{spec.helper} may only be given builder's result")
 
     def _task_rows(self, job_id: str) -> list[Any]:
         return self.db.all("select * from tasks where job_id=? order by seq", job_id)

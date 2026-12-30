@@ -8,7 +8,11 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
+from orbit.brain.brain import Brain, ModelInfo
+from orbit.brain.settings import Effort, RoleSettings, Who
 from orbit.engine import Engine
+from orbit.memory.memory import Memory, Recall, SecretRefused
+from orbit.memory.record import Kind, MemoryDown, Record
 from orbit.models import JobView
 from orbit.store import NotWaiting, UnknownJob
 
@@ -24,12 +28,23 @@ class NewAnswer(BaseModel):
     task_id: str | None = None
 
 
+class NewSettings(BaseModel):
+    model: str = Field(min_length=1, max_length=100)
+    effort: Effort
+
+
+class NewText(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+
+
 class Changed(BaseModel):
     changed: bool
     job: JobView
 
 
-def create_app(engine: Engine, owner_key: str) -> FastAPI:
+def create_app(
+    engine: Engine, owner_key: str, brain: Brain | None = None, memory: Memory | None = None
+) -> FastAPI:
     if len(owner_key) < SHORTEST_KEY:
         raise ValueError(f"the owner key must be at least {SHORTEST_KEY} characters")
     expected = f"Bearer {owner_key}".encode()
@@ -90,7 +105,61 @@ def create_app(engine: Engine, owner_key: str) -> FastAPI:
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
 
+    if brain:
+        _brain_routes(app, brain)
+    if memory:
+        _memory_routes(app, memory)
     return app
+
+
+def _brain_routes(app: FastAPI, brain: Brain) -> None:
+    def current() -> dict[Who, RoleSettings]:
+        return {who: brain.settings(who) for who in Who}
+
+    @app.get("/settings")
+    async def settings() -> dict[Who, RoleSettings]:
+        return current()
+
+    @app.put("/settings/{who}")
+    async def change(who: Who, new: NewSettings) -> dict[Who, RoleSettings]:
+        if new.model not in {m.name for m in await brain.models() if m.usable}:
+            raise HTTPException(409, "that model cannot be used right now")
+        brain.save(who, new.model, new.effort)
+        return current()
+
+    @app.get("/models")
+    async def models() -> list[ModelInfo]:
+        return await brain.models()
+
+
+def _memory_routes(app: FastAPI, memory: Memory) -> None:
+    @app.exception_handler(MemoryDown)
+    async def down(request: Request, error: MemoryDown) -> JSONResponse:
+        return JSONResponse({"detail": "memory is off: it cannot be reached"}, 503)
+
+    @app.exception_handler(SecretRefused)
+    async def secret(request: Request, error: SecretRefused) -> JSONResponse:
+        return JSONResponse({"detail": str(error)}, 422)
+
+    # Before the route for one kind, which would otherwise take "search" as a kind.
+    @app.get("/memory/search")
+    async def search(q: str) -> Recall:
+        return await memory.recall(q, tuple(Kind))
+
+    @app.get("/memory/{kind}")
+    async def every(kind: Kind) -> list[Record]:
+        return await memory.every(kind)
+
+    @app.put("/memory/{kind}/{record_id}")
+    async def correct(kind: Kind, record_id: str, new: NewText) -> Record:
+        try:
+            return await memory.correct(kind, record_id, new.text)
+        except KeyError:
+            raise HTTPException(404, "no such memory") from None
+
+    @app.delete("/memory/{kind}/{record_id}", status_code=204)
+    async def forget(kind: Kind, record_id: str) -> None:
+        await memory.forget(kind, record_id)
 
 
 async def _stream(engine: Engine, after: int) -> AsyncIterator[str]:
