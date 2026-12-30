@@ -3,6 +3,7 @@ import json
 import threading
 from collections.abc import Generator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import ClassVar
 
 import httpx
 import pytest
@@ -19,7 +20,7 @@ LIST = {
 
 
 class Gateway(BaseHTTPRequestHandler):
-    seen: list[tuple[str, str, dict[str, str], bytes]] = []
+    seen: ClassVar[list[tuple[str, str, dict[str, str], bytes]]] = []
 
     def do_GET(self) -> None:
         self.answer()
@@ -48,7 +49,7 @@ def running(server: ThreadingHTTPServer) -> str:
 
 @pytest.fixture
 def forwarder() -> Generator[str]:
-    Gateway.seen = []
+    Gateway.seen.clear()
     gateway = ThreadingHTTPServer(("127.0.0.1", 0), Gateway)
     server = serve(0, running(gateway) + "/v1/gateway")
     assert server.server_address[0] == "127.0.0.1", "it must listen on localhost only"
