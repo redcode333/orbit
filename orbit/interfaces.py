@@ -46,6 +46,10 @@ class Helper(Protocol):
     async def run(self, task: Task, notes: Sequence[Finding], tools: Tools) -> Outcome: ...
 
 
+class Learner(Protocol):
+    async def learn(self, job: JobView) -> None: ...
+
+
 class Coordinator(Protocol):
     async def plan(self, job: JobView) -> Sequence[TaskSpec]: ...
 

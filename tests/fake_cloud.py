@@ -38,6 +38,8 @@ class FakeCloud:
         self.hold_run = asyncio.Event()
         self.hold_run.set()
         self.failing_deletes = 0
+        # Reports to give, in order, before the ordinary one.
+        self.reports: list[dict[str, Any]] = []
         self.most_forks = 0
 
     @property
@@ -93,6 +95,8 @@ class FakeCloud:
         elif operation == "run":
             await self.hold_run.wait()
             answer = REPORT | {"stdout": " ".join(payload["command"])}
+            if self.reports:
+                answer |= self.reports.pop(0)
         elif operation == "get":
             answer = {"data": base64.b64encode(b"contents").decode()}
         return ExecResult(exit_code=0, stdout=f"noise\n{MARK}{json.dumps(answer)}\n", stderr="")
