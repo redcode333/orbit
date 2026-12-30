@@ -13,6 +13,9 @@ class Limits(BaseModel):
     seconds_per_coordinator_call: float = Field(default=120, gt=0)
     steps_per_task: int = Field(default=40, ge=1)
     rounds_per_job: int = Field(default=6, ge=1)
+    copies_overall: int = Field(default=9, ge=1)
+    copies_per_job: int = Field(default=3, ge=1)
+    spare_copies: int = Field(default=3, ge=0)
 
 
 def load_limits(path: Path) -> Limits:
