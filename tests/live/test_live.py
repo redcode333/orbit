@@ -159,7 +159,7 @@ async def test_a_program_cannot_read_change_or_kill_the_watcher(lab: Lab) -> Non
             "sudo -n true && echo ROOT; rm -f ~/.env && echo REMOVED; echo end",
             20,
         )
-        assert report.stdout.split() == ["REMOVED", "end"] or report.stdout.split() == ["end"]
+        assert report.stdout.split() == ["end"], report.stdout
         after = await copy.run("cat ~/.env >/dev/null", 10)
     assert after.keys_opened == (".env",)
 
