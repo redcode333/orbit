@@ -224,24 +224,25 @@ class Lab:
         await self._turns.acquire(job_id)
         try:
             name, proof_seconds = await self._obtain()
-            events: OnEvent = on_event or _ignore
-            copy = Copy(self.cloud, name, job_id, events)
-            self._copies.add(copy)
-            try:
-                log.info("%s opened for job %s to %s", name, job_id, purpose)
-                events("opened", name, time.monotonic() - asked)
-                events("sealed", name, proof_seconds)
-                self._refill()
-                yield copy
-            finally:
-                self._retire(copy)
-        finally:
+        except BaseException:
             self._turns.release(job_id)
+            raise
+        events: OnEvent = on_event or _ignore
+        copy = Copy(self.cloud, name, job_id, events)
+        self._copies.add(copy)
+        try:
+            log.info("%s opened for job %s to %s", name, job_id, purpose)
+            events("opened", name, time.monotonic() - asked)
+            events("sealed", name, proof_seconds)
+            self._refill()
+            yield copy
+        finally:
+            self.release(copy)
 
     def release_job(self, job_id: str) -> None:
         """Delete every copy this job holds, whatever its helpers are doing."""
         for copy in [c for c in self._copies if c.job_id == job_id]:
-            self._retire(copy)
+            self.release(copy)
 
     async def tidy(self) -> None:
         """Retry failed deletes, remove strays, keep our copies awake and top up the spares."""
@@ -331,11 +332,13 @@ class Lab:
 
     # Deleting copies
 
-    def _retire(self, copy: Copy) -> None:
-        if copy not in self._copies:
+    def release(self, copy: object) -> None:
+        """Delete a copy and free its place. Doing it twice changes nothing."""
+        if not isinstance(copy, Copy) or copy not in self._copies:
             return
         self._copies.discard(copy)
         copy.discard()
+        self._turns.release(copy.job_id)
 
         def deleted() -> None:
             copy.on_event("deleted", copy.name, time.monotonic() - copy.born)

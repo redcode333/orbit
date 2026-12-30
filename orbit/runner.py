@@ -1,10 +1,12 @@
 """Runs one helper on one task, inside its limits."""
 
 import asyncio
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 
 from orbit.config import Limits
-from orbit.interfaces import Helper
-from orbit.models import Done, Failed, Finding, NewFinding, Outcome, Question, Task
+from orbit.interfaces import Helper, Lab, SealedCopy
+from orbit.models import Done, Failed, Finding, NewFinding, Outcome, Question, Role, Task
 from orbit.slots import FairSlots
 from orbit.store import Store
 
@@ -17,16 +19,23 @@ def clean(text: str) -> str:
     return text.encode("utf-8", "replace").decode()[:500]
 
 
+class NoCopies(Exception):
+    pass
+
+
 class HelperRun:
     """The tools one helper is given. Once closed, it can write nothing."""
 
-    def __init__(self, store: Store, task_id: str, limit: int) -> None:
+    def __init__(self, store: Store, task: Task, limit: int, lab: Lab | None) -> None:
         self.cancelled = asyncio.Event()
         self.over_limit = asyncio.Event()
         self._store = store
-        self._task_id = task_id
-        self._left = limit - store.steps(task_id)
+        self._task = task
+        self._task_id = task.id
+        self._left = limit - store.steps(task.id)
         self._closed = False
+        self._lab = lab
+        self._copies: set[SealedCopy] = set()
 
     async def progress(self, text: str) -> None:
         self._step()
@@ -38,9 +47,33 @@ class HelperRun:
         self._store.post(self._task_id, finding)
         await asyncio.sleep(0)
 
+    @asynccontextmanager
+    async def copy(self, purpose: str) -> AsyncGenerator[SealedCopy]:
+        if self._task.helper == Role.SCOUT:
+            raise NoCopies("scout cannot open copies")
+        if self._lab is None:
+            raise NoCopies("no sealed copies are connected")
+        self._step()
+        async with self._lab.copy(self._task.job_id, purpose, self._copy_event) as copy:
+            if self._closed:
+                raise asyncio.CancelledError
+            self._copies.add(copy)
+            try:
+                yield copy
+            finally:
+                self._copies.discard(copy)
+
     def close(self) -> None:
+        """Also deletes this run's copies, so a helper that ignores a cancel keeps none."""
         self._closed = True
         self.cancelled.set()
+        if self._lab:
+            for copy in self._copies:
+                self._lab.release(copy)
+
+    def _copy_event(self, kind: str, sprite: str, seconds: float) -> None:
+        if not self._store.db.closing:
+            self._store.copy_event(self._task_id, kind, sprite, seconds)
 
     def _step(self) -> None:
         if not self._closed and self._left <= 0:
@@ -109,11 +142,12 @@ async def run_task(
     job_id: str,
     task_id: str,
     live: set[HelperRun],
+    lab: Lab | None = None,
 ) -> None:
     await slots.acquire(job_id)
     try:
         task, notes = store.start_task(task_id)
-        run = HelperRun(store, task_id, limits.steps_per_task)
+        run = HelperRun(store, task, limits.steps_per_task, lab)
         live.add(run)
         try:
             work = asyncio.create_task(_call(helper, task, notes, run))
