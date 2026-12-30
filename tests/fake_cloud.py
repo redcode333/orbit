@@ -18,6 +18,7 @@ REPORT: dict[str, Any] = {
     "seconds": 0.1,
     "stopped": None,
     "keys_opened": [],
+    "env_keys_taken": [],
     "connections": [],
     "programs": ["/usr/bin/true"],
     "files_changed": [],

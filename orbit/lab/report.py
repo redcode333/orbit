@@ -12,6 +12,8 @@ class Report(Frozen):
     # "time", "output", "processes", "memory" or "activity" when the watcher ended it.
     stopped: str | None
     keys_opened: tuple[str, ...]
+    # Fake keys from the environment that turned up somewhere.
+    env_keys_taken: tuple[str, ...]
     connections: tuple[str, ...]
     programs: tuple[str, ...]
     files_changed: tuple[str, ...]
@@ -19,4 +21,4 @@ class Report(Frozen):
     @property
     def flagged(self) -> bool:
         """True if it reached for something it had no business with."""
-        return bool(self.keys_opened or self.connections)
+        return bool(self.keys_opened or self.env_keys_taken or self.connections)
