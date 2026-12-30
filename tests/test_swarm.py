@@ -488,3 +488,35 @@ async def test_numbers_left_out_of_the_plan_are_asked_for_again(world: World) ->
     job = await world.finish("split a bill of 90 between 4")
     assert len(world.prompts("You are Orbit")) == 2
     assert "For your numbers: 22.50" in (job.summary or "")
+
+
+async def test_a_rule_that_has_the_program_look_a_number_up_is_sent_back(world: World) -> None:
+    baked = plan(rules=["If no rate is given, the current rate is retrieved and used."], builders=1)
+    world.script.plans = [baked, plan(builders=1)]
+    await world.finish()
+    asked = world.prompts("You are Orbit")
+    assert len(asked) == 2 and "cannot look anything up" in asked[1]
+    assert "retrieved" not in world.told("contract")[0]["text"]
+
+
+async def test_a_number_from_nowhere_is_looked_up_and_named_if_not_found(world: World) -> None:
+    world.script.plan = plan(asked='{"total": 90, "people": 4}', builders=1, questions=[])
+    world.script.search = (Page(title="x", url="https://example.org", content="nothing"),)
+    job = await world.finish("split a bill of 90")
+    assert world.finder.queries
+    first = (job.summary or "").split("For your numbers")[0]
+    assert "Not checked: 4 is not in your request" in first and "90" not in first
+
+
+async def test_a_number_a_page_showed_is_not_called_unchecked(world: World) -> None:
+    world.script.plan = plan(asked='{"total": 2000, "people": 4}', builders=1)
+    world.script.search = (Page(title="x", url="https://example.org", content="there are 4"),)
+    job = await world.finish("split a bill of 2,000")
+    assert (job.summary or "").startswith("For your numbers")
+
+
+async def test_a_refusal_for_want_of_a_number_says_which(world: World) -> None:
+    world.script.plan = plan(asked='{"total": 90}', builders=1)
+    world.script.programs = [GOOD.replace("total, people", "total, people=0")]
+    job = await world.finish("split 90")
+    assert "ValueError. I had no value for people." in (job.summary or "")

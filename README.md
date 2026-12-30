@@ -18,6 +18,8 @@ the swarm.
   meat, not only the dish you named. If a word is unclear, Orbit asks.
 - **The answer.** When the best program passes, it is run in a sealed copy on the numbers in your
   request and the result is shown in plain words. A request without numbers gets no answer.
+  A number that is in neither your request nor a page the Scout read is looked up, and if it is
+  still not found the answer says it is not checked. A page can be out of date, so check rates.
 - **Web search** uses [Tavily](https://docs.tavily.com/documentation/keyless) without a key or an
   account. The Scout's question is sent to Tavily; it takes no Sprite. Keyless use is rate-limited
   by IP address; when refused, Orbit goes on without looking anything up and says so.

@@ -31,6 +31,7 @@ from orbit.models import (
     TaskSpec,
     TaskView,
 )
+from orbit.numbers import untraced
 from orbit.plain import answer as lines
 from orbit.plain import plain
 from orbit.states import TaskState
@@ -46,6 +47,8 @@ QUESTIONS = (
     "How existing programs do it",
     "What people dispute about it",
 )
+# The program runs sealed, so a rule saying it fetches a value means a number baked into the code.
+FETCHED = re.compile(r"\b(retriev|fetch|look(s|ed)? up)", re.I)
 NUMBERED = re.compile(r"^\s*\d+\s*[.)]\s+")
 ANGLES = (
     "rounding and leftover cents",
@@ -186,7 +189,10 @@ class Swarm:
         plan = await self._write_contract(job, (), tool)
         if plan.question.strip() and not job.answers:
             return Question(text=plan.question.strip()[:500])
-        scouts = self._how_many(job, Who.SCOUT, len(plan.questions) if plan.needs_web else 0)
+        # A number nobody wrote came from the model's memory, so a Scout looks it up.
+        unsure = bool(untraced(plan.contract().asked, job.request))
+        wanted = max(len(plan.questions), 1) if plan.needs_web or unsure else 0
+        scouts = self._how_many(job, Who.SCOUT, wanted)
         carried = tool.model_dump_json() if tool else ""
         if not scouts:
             return self._builders(job, plan, tool=carried)
@@ -251,12 +257,19 @@ class Swarm:
             said.append(f"The best programs are in {self._save(job.id, contract, judged)}")
         said += [f"I chose: {contract.rules[n - 1]}" for n in contract.chosen]
         searched = [t for t in job.tasks if t.helper == Role.SCOUT]
-        if searched and not _results(job, Role.SCOUT):
+        found = [Facts.model_validate_json(f.text).facts for f in _results(job, Role.SCOUT)]
+        if searched and not found:
             # First, so that nobody takes a number from memory for one that was looked up.
             said.insert(
                 0,
                 "I could not search the web, so any rate, price or law used here comes from the "
                 "model's memory and is not checked.",
+            )
+        elif unsure := untraced(contract.asked, job.request, *found):
+            said.insert(
+                0,
+                f"Not checked: {', '.join(unsure)} is not in your request or on any page I read, "
+                "so it may be wrong.",
             )
         if passed:
             return Decision(next=Next.DONE, summary="\n".join(said))
@@ -277,7 +290,8 @@ class Swarm:
         if got["raised"] == "TypeError" and missing:
             wanted = ", ".join(name.replace("_", " ") for name in missing)
             return f"I could not work out your answer ({given}): I have no value for {wanted}."
-        return f"The program refused your numbers ({given}): {got['raised']}."
+        lacking = f" I had no value for {', '.join(missing)}." if missing else ""
+        return f"The program refused your numbers ({given}): {got['raised']}.{lacking}"
 
     # The rounds
 
@@ -488,6 +502,11 @@ class Swarm:
             wrong.append(
                 f"No rule or input uses the owner's word {quoted}. You put something narrower or "
                 "different in its place. Use the owner's word at its full width."
+            )
+        if any(map(FETCHED.search, plan.rules)):
+            wrong.append(
+                "The program runs sealed and cannot look anything up. Make each such value a "
+                "required input, with no default, and put the value a page showed in asked."
             )
         if not plan.contract().asked and any(map(str.isdigit, job.request)):
             wrong.append("The request gives numbers. Put every one it gives in asked.")
