@@ -1,0 +1,109 @@
+"""Runs inside orbit-dev. Passes Gemini and Pinecone calls to Fly's gateway, and nothing else.
+
+It listens on localhost, so the only way in is the Sprites port proxy, which needs a token.
+Standard library only, because it runs on the Sprite's own Python.
+"""
+
+import json
+import sys
+import urllib.error
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
+from urllib.parse import unquote
+
+GATEWAY = "http://sprite.internal/v1/gateway"
+ALLOWED = ("gemini", "pinecone")
+# Everything else, an Authorization header included, is dropped.
+PASSED = ("content-type", "accept", "x-pinecone-api-version", "api-revision")
+MOST = 25_000_000
+
+
+def connections(gateway: str) -> list[dict[str, Any]]:
+    with urllib.request.urlopen(f"{gateway}/list", timeout=20) as answer:
+        found = json.load(answer)["connections"]
+    return [c for c in found if c["provider"] in ALLOWED]
+
+
+class Forwarder(BaseHTTPRequestHandler):
+    gateway = GATEWAY
+
+    def do_GET(self) -> None:
+        self._pass_on()
+
+    def do_POST(self) -> None:
+        self._pass_on()
+
+    def do_PATCH(self) -> None:
+        self._pass_on()
+
+    def do_DELETE(self) -> None:
+        self._pass_on()
+
+    def _pass_on(self) -> None:
+        try:
+            if self.path == "/list":
+                listed = json.dumps({"connections": connections(self.gateway)}).encode()
+                self._send(200, "application/json", listed)
+                return
+            if not self._allowed():
+                self._send(403, "text/plain", b"not passed on")
+                return
+            length = int(self.headers.get("Content-Length") or 0)
+            if length > MOST:
+                self._send(413, "text/plain", b"too large")
+                return
+            request = urllib.request.Request(
+                self.gateway + self.path,
+                data=self.rfile.read(length) if length else None,
+                method=self.command,
+                headers={k: v for k, v in self.headers.items() if k.lower() in PASSED},
+            )
+            try:
+                with urllib.request.urlopen(request, timeout=180) as answer:
+                    self._relay(answer.status, answer)
+            except urllib.error.HTTPError as error:
+                self._relay(error.code, error)
+        except OSError as error:
+            self._send(502, "text/plain", type(error).__name__.encode())
+
+    def _allowed(self) -> bool:
+        path = self.path.split("?", 1)[0]
+        # A dot segment, plain or encoded, could climb into another connector.
+        if any(part in (".", "..") for part in unquote(path).replace("\\", "/").split("/")):
+            return False
+        parts = path.split("/")
+        if len(parts) < 4 or parts[1] not in ALLOWED:
+            return False
+        ids = {(c["provider"], c["id"]) for c in connections(self.gateway)}
+        return (parts[1], parts[2]) in ids
+
+    def _relay(self, status: int, answer: Any) -> None:
+        headers = answer.headers
+        self._send(
+            status,
+            headers.get("Content-Type", "application/octet-stream"),
+            answer.read(MOST),
+            headers.get("Retry-After"),
+        )
+
+    def _send(self, status: int, kind: str, body: bytes, retry: str | None = None) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        if retry:
+            self.send_header("Retry-After", retry)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, format: str, *args: object) -> None:
+        pass
+
+
+def serve(port: int, gateway: str = GATEWAY) -> ThreadingHTTPServer:
+    handler = type("Bound", (Forwarder,), {"gateway": gateway})
+    return ThreadingHTTPServer(("127.0.0.1", port), handler)
+
+
+if __name__ == "__main__":
+    serve(int(sys.argv[1])).serve_forever()

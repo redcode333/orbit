@@ -1,0 +1,106 @@
+import asyncio
+import json
+import threading
+from collections.abc import Generator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import httpx
+import pytest
+
+from orbit.bridge.forwarder import serve
+
+LIST = {
+    "connections": [
+        {"provider": "gemini", "id": "g1"},
+        {"provider": "pinecone", "id": "p1"},
+        {"provider": "box", "id": "b1"},
+    ]
+}
+
+
+class Gateway(BaseHTTPRequestHandler):
+    seen: list[tuple[str, str, dict[str, str], bytes]] = []
+
+    def do_GET(self) -> None:
+        self.answer()
+
+    def do_POST(self) -> None:
+        self.answer()
+
+    def answer(self) -> None:
+        body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        self.seen.append((self.command, self.path, dict(self.headers), body))
+        sent = json.dumps(LIST if self.path.endswith("/list") else {"ok": True}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(sent)))
+        self.end_headers()
+        self.wfile.write(sent)
+
+    def log_message(self, format: str, *args: object) -> None:
+        pass
+
+
+def running(server: ThreadingHTTPServer) -> str:
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return f"http://127.0.0.1:{server.server_address[1]}"
+
+
+@pytest.fixture
+def forwarder() -> Generator[str]:
+    Gateway.seen = []
+    gateway = ThreadingHTTPServer(("127.0.0.1", 0), Gateway)
+    server = serve(0, running(gateway) + "/v1/gateway")
+    assert server.server_address[0] == "127.0.0.1", "it must listen on localhost only"
+    yield running(server)
+    for each in (server, gateway):
+        each.shutdown()
+        each.server_close()
+
+
+async def call(method: str, url: str, **more: object) -> httpx.Response:
+    async with httpx.AsyncClient() as client:
+        return await client.request(method, url, **more)  # type: ignore[arg-type]
+
+
+async def test_only_gemini_and_pinecone_are_passed_on(forwarder: str) -> None:
+    done = await call(
+        "POST",
+        f"{forwarder}/gemini/g1/v1beta/interactions?x=1",
+        content=b'{"a":1}',
+        headers={"Content-Type": "application/json", "Authorization": "Bearer nope"},
+    )
+    assert done.json() == {"ok": True}
+    method, path, headers, body = Gateway.seen[-1]
+    assert (method, path, body) == (
+        "POST",
+        "/v1/gateway/gemini/g1/v1beta/interactions?x=1",
+        b'{"a":1}',
+    )
+    assert "Authorization" not in headers
+    assert (await call("GET", f"{forwarder}/pinecone/p1/indexes")).status_code == 200
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/box/b1/files",
+        "/gemini/other-id/x",
+        "/gemini/g1/../../box/b1/x",
+        "/gemini/g1/%2e%2e/%2e%2e/box/b1/x",
+        "/gemini",
+        "/",
+    ],
+)
+async def test_everything_else_is_refused(forwarder: str, path: str) -> None:
+    reader, writer = await asyncio.open_connection("127.0.0.1", int(forwarder.rsplit(":", 1)[1]))
+    writer.write(f"GET {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n".encode())
+    status = await reader.readline()
+    writer.close()
+    assert b"403" in status
+    assert not [s for s in Gateway.seen if not s[1].endswith("/list")]
+
+
+async def test_the_list_shows_only_what_is_passed_on(forwarder: str) -> None:
+    listed = (await call("GET", f"{forwarder}/list")).json()
+    assert [c["provider"] for c in listed["connections"]] == ["gemini", "pinecone"]
