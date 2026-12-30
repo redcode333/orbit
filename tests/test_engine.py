@@ -200,7 +200,8 @@ async def test_handing_builders_notes_to_breaker_is_refused(tmp_path: Path) -> N
 
     plan = Rounds(
         lambda job: [spec("build", Role.BUILDER)],
-        lambda job: [spec("break", Role.BREAKER, notes=tuple(f.id for f in job.findings))],
+        # The note is hidden from the coordinator, so it has to guess the id.
+        lambda job: [spec("break", Role.BREAKER, notes=(1,))],
     )
     engine = make_engine(tmp_path / "o.db", plan, builder=builder)
     job = await reach(engine, engine.submit("x").id, JobState.FAILED)

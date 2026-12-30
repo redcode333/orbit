@@ -329,11 +329,11 @@ class Store:
                 raise BadPlan(f"task {spec.key} was given a finding that is not from this job")
             finding = findings[note]
             if (
-                spec.helper == Role.BREAKER
+                spec.helper != Role.BUILDER
                 and finding.helper == Role.BUILDER
                 and finding.kind != FindingKind.RESULT
             ):
-                raise BadPlan("breaker may only be given builder's result")
+                raise BadPlan(f"{spec.helper} may only be given builder's result")
 
     def _task_rows(self, job_id: str) -> list[Any]:
         return self.db.all("select * from tasks where job_id=? order by seq", job_id)

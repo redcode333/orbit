@@ -10,7 +10,7 @@ from orbit.db import Database
 from orbit.events import follow
 from orbit.interfaces import Coordinator, Helper, Lab
 from orbit.lock import FileLock
-from orbit.models import Event, Failed, JobView, Next, Role
+from orbit.models import Event, Failed, FindingKind, JobView, Next, Role
 from orbit.runner import HelperRun, clean, run_task
 from orbit.slots import FairSlots
 from orbit.states import FINISHED_TASKS, JobState, TaskState
@@ -21,6 +21,25 @@ log = logging.getLogger("orbit")
 
 class CoordinatorFailed(Exception):
     pass
+
+
+def for_coordinator(job: JobView) -> JobView:
+    """Of the Builder's words, the coordinator gets the result only.
+
+    Its notes, questions and failure messages could carry its reasoning into the Breaker's brief.
+    """
+    tasks = tuple(
+        task.model_copy(update={"why": None, "question": None})
+        if task.helper == Role.BUILDER
+        else task
+        for task in job.tasks
+    )
+    findings = tuple(
+        finding
+        for finding in job.findings
+        if finding.helper != Role.BUILDER or finding.kind == FindingKind.RESULT
+    )
+    return job.model_copy(update={"tasks": tasks, "findings": findings})
 
 
 class Engine:
@@ -134,20 +153,21 @@ class Engine:
     async def _drive(self, job_id: str) -> None:
         try:
             self._store.move_job(job_id, JobState.PLANNING)
-            specs = await self._ask(self.coordinator.plan(self.job(job_id)))
+            specs = await self._ask(self.coordinator.plan(for_coordinator(self.job(job_id))))
             rounds = 0
             while specs and rounds < self.limits.rounds_per_job:
                 self._store.add_tasks(job_id, specs)
                 rounds += 1
                 await self._run_round(job_id)
                 self._store.move_job(job_id, JobState.CHECKING)
-                view = self.job(job_id)
+                view = for_coordinator(self.job(job_id))
                 keys = {task.id for task in view.tasks if task.round == rounds}
                 found = tuple(f for f in view.findings if f.task_id in keys)
                 specs = await self._ask(self.coordinator.after_round(view, found))
             if not rounds:
                 self._store.move_job(job_id, JobState.CHECKING)
-            decision = await self._ask(self.coordinator.decide(self.job(job_id)))
+            final = for_coordinator(self.job(job_id))
+            decision = await self._ask(self.coordinator.decide(final))
             match decision.next:
                 case Next.ASK_OWNER:
                     self._store.move_job(job_id, JobState.WAITING_FOR_YOU, decision.summary)
