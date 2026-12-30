@@ -4,6 +4,7 @@ What a helper learns goes on the SQLite board at once, where the others see it, 
 memory. Reading merges the two and gives back only the few that fit.
 """
 
+import re
 from collections.abc import Sequence
 
 from pydantic import BaseModel
@@ -56,6 +57,12 @@ class Lesson(Frozen):
             return False
         # A fix, when there is one, has to say something.
         return not self.fix or len(words(self.fix) - EMPTY_TALK) >= 2
+
+
+def _fits(text: str, query: str) -> bool:
+    """An exact lesson is about one function. Closeness of meaning alone lets others through."""
+    about = re.match(r"For (\w+)\(", text)
+    return not about or re.search(rf"\b{about[1]}\(", query) is not None
 
 
 class Board:
@@ -141,9 +148,8 @@ class Board:
             recalled = await self.memory.recall(query, (Kind.LESSONS, Kind.LIKES))
             if recalled.off:
                 store.job_event(job_id, "memory_off")
-            found += [("an earlier job", r.text) for r in recalled.records if r.job_id != job_id][
-                : top - len(found)
-            ]
+            earlier = (r.text for r in recalled.records if r.job_id != job_id)
+            found += [("an earlier job", t) for t in earlier if _fits(t, query)][: top - len(found)]
         for author, text in found:
             if not store.db.one(
                 "select 1 from events where job_id=? and kind='finding_used' and data like ?",

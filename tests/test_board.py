@@ -67,7 +67,7 @@ async def test_the_breaker_is_given_nothing_a_builder_wrote(board: Board, store:
     await board.tell(job, "Builder 4", Role.BUILDER, EXACT, proven=True)
     assert not await board.ask(job, "Breaker 1", Role.BREAKER, "split people")
     assert not await board.ask(later, "Breaker 1", Role.BREAKER, "split people")
-    assert await board.ask(later, "Builder 1", Role.BUILDER, "split people total")
+    assert await board.ask(later, "Builder 1", Role.BUILDER, "split(total, people)")
 
 
 async def test_only_a_proven_fix_goes_to_long_term_memory(board: Board, store: Store) -> None:
@@ -76,3 +76,13 @@ async def test_only_a_proven_fix_goes_to_long_term_memory(board: Board, store: S
     assert board.memory and not await board.memory.every(Kind.LESSONS)
     await board.tell(job, "Builder 1", Role.BUILDER, EXACT, proven=True)
     assert [r.proven for r in await board.memory.every(Kind.LESSONS)] == [True]
+
+
+async def test_a_lesson_about_another_function_is_not_handed_out(
+    board: Board, store: Store
+) -> None:
+    job, later = store.create_job("x"), store.create_job("y")
+    await board.tell(job, "Builder 4", Role.BUILDER, EXACT, proven=True)
+    vat = "calculate_vat(amount, rate) add tax to the total the people split"
+    assert not await board.ask(later, "Builder 1", Role.BUILDER, vat)
+    assert await board.ask(later, "Builder 1", Role.BUILDER, "split(total, people)")
