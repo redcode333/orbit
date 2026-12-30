@@ -22,6 +22,8 @@ asyncio_default_fixture_loop_scope = "function"
 pythonpath = ["."]
 testpaths = ["tests"]
 filterwarnings = ["error"]
+markers = ["live: uses real Fly Sprites and costs money"]
+addopts = "-m 'not live'"
 
 [tool.ruff]
 line-length = 100
