@@ -67,7 +67,7 @@ class Builder:
 
     async def run(self, task: Task, notes: Sequence[Finding], tools: Tools) -> Outcome:
         contract = Contract.model_validate_json(task.brief.contract)
-        model = self.brain.model(task.job_id, Who.BUILDER)
+        model = self.brain.model(task.job_id, Who.BUILDER, name_of(task.key))
         tries = self.brain.tries(Who.BUILDER)
         name = name_of(task.key)
         asked = _prompt(task, contract, notes)

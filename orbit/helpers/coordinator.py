@@ -4,6 +4,7 @@ It keeps no state of its own. What has happened is read from the job each time.
 """
 
 import json
+import re
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -34,6 +35,7 @@ from orbit.store import name_of
 from orbit.tools import Tool, find_tool
 
 FIX_ROUNDS = 3
+NUMBERED = re.compile(r"^\s*\d+\s*[.)]\s+")
 ANGLES = (
     "rounding and leftover cents",
     "nobody or one person",
@@ -74,7 +76,8 @@ class Plan(BaseModel):
             function=self.function,
             inputs=tuple(Field(**field.model_dump()) for field in self.inputs),
             output=self.output,
-            rules=tuple(self.rules),
+            # The contract numbers them itself.
+            rules=tuple(NUMBERED.sub("", rule) for rule in self.rules),
             examples=(),
             chosen=tuple(n for n in self.chosen if 1 <= n <= len(self.rules)),
         )
@@ -215,7 +218,8 @@ class Swarm:
                 job.id, "chose", rule=number, text=contract.rules[number - 1]
             )
         allowed = self.brain.count(Who.BUILDER)
-        if 2 <= len(plan.parts) <= allowed:
+        # Asked to use everyone, everyone works on the whole, not on a part each.
+        if 2 <= len(plan.parts) <= allowed and not self.brain.always_all():
             return tuple(
                 _spec(
                     "builder",

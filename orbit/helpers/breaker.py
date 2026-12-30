@@ -62,7 +62,7 @@ class Breaker:
     async def run(self, task: Task, notes: Sequence[Finding], tools: Tools) -> Outcome:
         contract = Contract.model_validate_json(task.brief.contract)
         programs = [Built.model_validate_json(note.text) for note in notes][:MOST_PROGRAMS]
-        model = self.brain.model(task.job_id, Who.BREAKER)
+        model = self.brain.model(task.job_id, Who.BREAKER, name_of(task.key))
         parts = [f"The request: {task.brief.goal}", f"The contract:\n{contract.text()}"]
         if task.brief.approach:
             parts.append(f"Look especially at: {task.brief.approach}")

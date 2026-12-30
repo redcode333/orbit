@@ -94,8 +94,9 @@ class _Line:
 class Model:
     """The brain as one role working on one job."""
 
-    def __init__(self, brain: "Brain", job_id: str, who: Who) -> None:
+    def __init__(self, brain: "Brain", job_id: str, who: Who, name: str | None = None) -> None:
         self._brain = brain
+        self.name = name
         self.job_id = job_id
         self.who = who
 
@@ -155,8 +156,8 @@ class Brain:
             raise BrainError("the brain has no database yet")
         return self._store
 
-    def model(self, job_id: str, who: Who) -> Model:
-        return Model(self, job_id, who)
+    def model(self, job_id: str, who: Who, name: str | None = None) -> Model:
+        return Model(self, job_id, who, name)
 
     # Settings
 
@@ -363,10 +364,11 @@ class Brain:
                 caller.job_id,
                 "model_called",
                 role=caller.who,
+                name=caller.name,
                 model=model,
                 tokens=raw.input_tokens + raw.output_tokens,
                 seconds=round(seconds, 3),
             )
 
     def _event(self, caller: Model, kind: str, **data: str | float | None) -> None:
-        self.store.job_event(caller.job_id, kind, role=caller.who, **data)
+        self.store.job_event(caller.job_id, kind, role=caller.who, name=caller.name, **data)

@@ -19,7 +19,7 @@ class Scout:
         self.board = board or Board(brain)
 
     async def run(self, task: Task, notes: Sequence[Finding], tools: Tools) -> Outcome:
-        model = self.brain.model(task.job_id, Who.SCOUT)
+        model = self.brain.model(task.job_id, Who.SCOUT, name_of(task.key))
         question = task.brief.approach or task.brief.goal
         name = name_of(task.key)
         shared = await self.board.ask(task.job_id, name, Role.SCOUT, question)

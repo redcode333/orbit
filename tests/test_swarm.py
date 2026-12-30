@@ -338,3 +338,17 @@ async def test_it_says_when_nothing_could_be_looked_up(world: World) -> None:
     job = await world.finish()
     assert job.state == JobState.DONE
     assert "No Scout could search" in (job.summary or "") and world.told("no_search")
+
+
+async def test_always_use_all_is_not_undone_by_splitting_into_parts(world: World) -> None:
+    world.brain.option("always_all", "1")
+    world.script.plan = plan(parts=[{"name": "a", "what": "x"}, {"name": "b", "what": "y"}])
+    job = await world.finish()
+    assert [t.helper for t in job.tasks].count(Role.BUILDER) == 5
+
+
+async def test_rules_are_numbered_once_and_events_name_the_helper(world: World) -> None:
+    world.script.plan = plan(rules=["1. Share equally.", "2) Refuse no people."], builders=1)
+    await world.finish()
+    assert "1. Share equally.\n2. Refuse no people." in world.told("contract")[0]["text"]
+    assert {d.get("name") for d in world.told("model_called")} >= {"Builder 1", "Breaker 1"}
