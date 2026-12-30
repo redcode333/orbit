@@ -272,6 +272,13 @@ class Store:
                 seconds=round(float(seconds), 3),
             )
 
+    def job_event(self, job_id: str, kind: str, **data: str | int | float | None) -> None:
+        """An event from the brain or the memory. Nothing is added to a stopped job."""
+        if self.db.closing or self.state(job_id) == JobState.STOPPED:
+            return
+        with self.db.change() as change:
+            change.event(job_id, kind, **data)
+
     # Parts of a change
 
     def _move_job(

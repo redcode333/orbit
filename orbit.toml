@@ -12,3 +12,15 @@ copies_per_job = 3
 spare_copies = 3
 # Spares are deleted after this long with nothing to do, and forked again when a job arrives.
 spare_idle_seconds = 600
+
+# The most tokens one job may use, in and out together.
+job_token_limit = 200000
+
+# Limits per model. A model not listed here gets 2 at once and 10 a minute.
+[models."gemini-3.8-flash"]
+at_once = 2
+per_minute = 10
+
+[models."gemini-3.5-flash-lite"]
+at_once = 4
+per_minute = 30

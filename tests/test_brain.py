@@ -1,0 +1,172 @@
+import asyncio
+from collections.abc import AsyncGenerator
+from pathlib import Path
+
+import pytest
+from pydantic import BaseModel
+
+from orbit.brain.brain import BadAnswer, Brain, OutOfTokens, Unavailable
+from orbit.brain.provider import ProviderError, TooBusy
+from orbit.brain.settings import Effort, Who
+from orbit.config import Limits
+from orbit.db import Database
+from orbit.store import Store
+
+from .fake_model import FakeProvider
+from .scripted import until
+
+FLASH, LITE = "gemini-3.8-flash", "gemini-3.5-flash-lite"
+
+
+class Shape(BaseModel):
+    answer: int
+
+
+@pytest.fixture
+async def store(tmp_path: Path) -> AsyncGenerator[Store]:
+    db = Database(tmp_path / "o.db")
+    yield Store(db)
+    db.close()
+
+
+def brain_with(store: Store, provider: FakeProvider, **limits: object) -> tuple[Brain, list[float]]:
+    waits: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        waits.append(seconds)
+
+    brain = Brain(provider, Limits.model_validate(limits), sleep=sleep)
+    brain.attach(store)
+    return brain, waits
+
+
+def kinds(store: Store) -> list[str]:
+    return [event.kind for event in store.events()]
+
+
+async def test_the_answer_is_checked_and_recorded(store: Store) -> None:
+    provider = FakeProvider('{"answer": 42}')
+    brain, _ = brain_with(store, provider)
+    job = store.create_job("x")
+    reply = await brain.model(job, Who.BUILDER).ask("what?", Shape)
+    assert reply.value.answer == 42
+    assert provider.asked[0].model == FLASH and provider.asked[0].thinking == "medium"
+    (call,) = brain.calls(job)
+    assert (call.role, call.model, call.input_tokens, call.output_tokens) == (
+        "builder",
+        FLASH,
+        10,
+        5,
+    )
+    assert call.seconds >= 0
+
+
+async def test_scout_and_breaker_start_on_the_lighter_model(store: Store) -> None:
+    brain, _ = brain_with(store, FakeProvider())
+    assert brain.settings(Who.SCOUT).model == brain.settings(Who.BREAKER).model == LITE
+    assert brain.settings(Who.ORBIT).model == brain.settings(Who.BUILDER).model == FLASH
+
+
+async def test_effort_sets_thinking_and_tries_and_is_saved(store: Store) -> None:
+    brain, _ = brain_with(store, FakeProvider())
+    brain.save(Who.BUILDER, FLASH, Effort.DEEP)
+    again, _ = brain_with(store, FakeProvider())
+    assert again.settings(Who.BUILDER).effort == Effort.DEEP
+    assert (again.tries(Who.BUILDER), again.tries(Who.SCOUT)) == (5, 3)
+    again.save(Who.SCOUT, LITE, Effort.QUICK)
+    assert again.tries(Who.SCOUT) == 1
+
+
+async def test_bad_json_is_asked_about_once_with_the_error(store: Store) -> None:
+    provider = FakeProvider("not json", '{"answer": 7}')
+    brain, _ = brain_with(store, provider)
+    job = store.create_job("x")
+    assert (await brain.model(job, Who.BUILDER).ask("q", Shape)).value.answer == 7
+    assert "Invalid JSON" in provider.asked[1].prompt
+    assert len(brain.calls(job)) == 2
+
+
+async def test_bad_json_twice_fails_clearly(store: Store) -> None:
+    brain, _ = brain_with(store, FakeProvider('{"answer": "many"}', '{"other": 1}'))
+    with pytest.raises(BadAnswer, match="twice"):
+        await brain.model(store.create_job("x"), Who.BUILDER).ask("q", Shape)
+
+
+async def test_too_many_requests_waits_as_told_with_jitter(store: Store) -> None:
+    provider = FakeProvider(TooBusy(12), '{"answer": 1}')
+    brain, waits = brain_with(store, provider)
+    await brain.model(store.create_job("x"), Who.BUILDER).ask("q", Shape)
+    assert len(waits) == 1 and 12 <= waits[0] <= 15
+    assert "waiting_for_ai" in kinds(store)
+
+
+async def test_a_model_that_stays_busy_is_swapped_for_the_lighter_one(store: Store) -> None:
+    provider = FakeProvider(TooBusy(None), TooBusy(None), TooBusy(None), '{"answer": 1}')
+    brain, _ = brain_with(store, provider)
+    job = store.create_job("x")
+    reply = await brain.model(job, Who.BUILDER).ask("q", Shape)
+    assert reply.model == LITE
+    assert [ask.model for ask in provider.asked] == [FLASH, FLASH, FLASH, LITE]
+    assert "model_switched" in kinds(store)
+    assert brain.calls(job)[-1].switched_from == FLASH
+
+
+async def test_when_every_model_is_busy_it_says_so(store: Store) -> None:
+    brain, _ = brain_with(store, FakeProvider(*[TooBusy(1)] * 9))
+    with pytest.raises(Unavailable, match="busy"):
+        await brain.model(store.create_job("x"), Who.BUILDER).ask("q", Shape)
+
+
+async def test_other_errors_are_not_retried(store: Store) -> None:
+    provider = FakeProvider(ProviderError("bad request"))
+    brain, _ = brain_with(store, provider)
+    with pytest.raises(ProviderError):
+        await brain.model(store.create_job("x"), Who.BUILDER).ask("q", Shape)
+    assert len(provider.asked) == 1
+
+
+async def test_a_job_stops_at_its_token_limit(store: Store) -> None:
+    provider = FakeProvider('{"answer": 1}', '{"answer": 2}')
+    brain, _ = brain_with(store, provider, job_token_limit=15)
+    job = store.create_job("x")
+    model = brain.model(job, Who.BUILDER)
+    await model.ask("q", Shape)
+    with pytest.raises(OutOfTokens, match="15"):
+        await model.ask("q", Shape)
+    assert len(provider.asked) == 1
+    await brain.model(store.create_job("y"), Who.BUILDER).ask("q", Shape)
+
+
+async def test_calls_queue_within_the_models_limit(store: Store) -> None:
+    provider = FakeProvider(*['{"answer": 1}'] * 6)
+    brain, _ = brain_with(store, provider, models={FLASH: {"at_once": 2, "per_minute": 1000}})
+    model = brain.model(store.create_job("x"), Who.BUILDER)
+    await asyncio.gather(*(model.ask("q", Shape) for _ in range(6)))
+    assert provider.most_running == 2
+    assert "waiting_for_ai" in kinds(store)
+
+
+async def test_calls_beyond_the_rate_per_minute_wait(store: Store) -> None:
+    provider = FakeProvider(*['{"answer": 1}'] * 3)
+    brain, waits = brain_with(store, provider, models={FLASH: {"at_once": 9, "per_minute": 2}})
+    model = brain.model(store.create_job("x"), Who.BUILDER)
+    for _ in range(3):
+        await model.ask("q", Shape)
+    assert len(waits) == 1 and 0 < waits[0] <= 60
+
+
+async def test_cancelling_cancels_the_call_and_frees_its_place(store: Store) -> None:
+    provider = FakeProvider()
+    provider.hang = True
+    brain, _ = brain_with(store, provider, models={FLASH: {"at_once": 1, "per_minute": 1000}})
+    model = brain.model(store.create_job("x"), Who.BUILDER)
+    first = asyncio.create_task(model.ask("q", Shape))
+    await until(lambda: provider.running == 1)
+    first.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await first
+    assert provider.cancelled == 1
+    provider.hang = False
+    provider.answers.append('{"answer": 1}')
+    async with asyncio.timeout(1):
+        await model.ask("q", Shape)
