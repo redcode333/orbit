@@ -27,6 +27,9 @@ select = ["E", "F", "I", "UP", "B", "ASYNC", "SIM", "RUF"]
 
 [tool.pyright]
 typeCheckingMode = "strict"
+# Orbit runs on Linux, as does everything it puts on a Sprite.
+pythonPlatform = "Linux"
+extraPaths = ["orbit/lab/guest"]
 include = ["orbit", "tests", "scripts"]
 venvPath = "."
 venv = ".venv"
