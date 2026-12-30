@@ -172,6 +172,8 @@ class Lab:
         self._freed = asyncio.Event()
         self._tidier: asyncio.Task[None] | None = None
         self._closing = False
+        self._used = time.monotonic()
+        self._resting = False
 
     @property
     def spares_ready(self) -> int:
@@ -188,6 +190,13 @@ class Lab:
             raise
         self._refill()
         self._tidier = asyncio.create_task(self._keep_tidy())
+
+    def wake(self) -> None:
+        """There is work coming, so have spares ready."""
+        self._used = time.monotonic()
+        self._resting = False
+        if self._golden:
+            self._refill()
 
     async def close(self) -> None:
         """Delete every copy and spare. Only the golden Sprite stays."""
@@ -221,6 +230,7 @@ class Lab:
         if self._closing or not self._golden:
             raise LabError("the lab is not running")
         asked = time.monotonic()
+        self.wake()
         await self._turns.acquire(job_id)
         try:
             name, proof_seconds = await self._obtain()
@@ -250,11 +260,19 @@ class Lab:
             del self._stuck[name]
             self._remove(name, then)
         await self._sweep(keep={self._golden})
+        if not self._copies and time.monotonic() - self._used > self.limits.spare_idle_seconds:
+            self._rest()
         ready = [t.result()[0] for t in self._spares if t.done() and not t.exception()]
         for name in [*ready, *(copy.name for copy in self._copies)]:
             with suppress(Exception):
                 await self.cloud.keep_awake(name, AWAKE_SECONDS)
         self._refill()
+
+    def _rest(self) -> None:
+        """Let the spares go. A sleeping Orbit should cost nothing."""
+        self._resting = True
+        while self._spares:
+            self._spares.popleft().add_done_callback(self._discard_unwanted)
 
     # Making copies
 
@@ -290,7 +308,10 @@ class Lab:
 
     def _refill(self) -> None:
         while (
-            not self._closing and len(self._spares) < self.limits.spare_copies and self._can_fork()
+            not self._closing
+            and not self._resting
+            and len(self._spares) < self.limits.spare_copies
+            and self._can_fork()
         ):
             spare = self._start_fork()
             self._spares.append(spare)
@@ -338,6 +359,7 @@ class Lab:
             return
         self._copies.discard(copy)
         copy.discard()
+        self._used = time.monotonic()
         self._turns.release(copy.job_id)
 
         def deleted() -> None:
@@ -381,7 +403,7 @@ class Lab:
 
     async def _keep_tidy(self) -> None:
         while True:
-            await asyncio.sleep(TIDY_SECONDS)
+            await asyncio.sleep(min(TIDY_SECONDS, max(self.limits.spare_idle_seconds, 1)))
             try:
                 await self.tidy()
             except Exception:

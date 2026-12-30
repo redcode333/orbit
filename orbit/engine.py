@@ -67,6 +67,8 @@ class Engine:
 
     def submit(self, request: str) -> JobView:
         job_id = self._store.create_job(request)
+        if self.lab:
+            self.lab.wake()
         self._wake[job_id] = asyncio.Event()
         self._live[job_id] = set()
         driver = asyncio.create_task(self._drive(job_id))

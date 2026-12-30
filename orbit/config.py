@@ -16,6 +16,7 @@ class Limits(BaseModel):
     copies_overall: int = Field(default=9, ge=1)
     copies_per_job: int = Field(default=3, ge=1)
     spare_copies: int = Field(default=3, ge=0)
+    spare_idle_seconds: float = Field(default=600, gt=0)
 
 
 def load_limits(path: Path) -> Limits:

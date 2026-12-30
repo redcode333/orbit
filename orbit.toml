@@ -10,3 +10,5 @@ rounds_per_job = 6
 copies_overall = 9
 copies_per_job = 3
 spare_copies = 3
+# Spares are deleted after this long with nothing to do, and forked again when a job arrives.
+spare_idle_seconds = 600

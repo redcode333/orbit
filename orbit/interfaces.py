@@ -26,6 +26,8 @@ class Lab(Protocol):
 
     def release(self, copy: object) -> None: ...
 
+    def wake(self) -> None: ...
+
 
 class Tools(Protocol):
     @property

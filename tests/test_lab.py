@@ -16,7 +16,7 @@ from .scripted import until
 PREFIX = "lab2-orbit-"
 
 
-def new_lab(cloud: FakeCloud, folder: Path, **limits: int) -> Lab:
+def new_lab(cloud: FakeCloud, folder: Path, **limits: float) -> Lab:
     return Lab(cloud, Limits.model_validate(limits), prefix=PREFIX, lock_folder=folder)
 
 
@@ -273,3 +273,40 @@ async def test_impossible_requests_are_refused(lab: Lab) -> None:
         for name in ("/etc/passwd", "../x", ""):
             with pytest.raises(ValueError, match="path"):
                 await copy.put({name: b""})
+
+
+async def test_spares_are_let_go_after_a_quiet_spell_and_come_back_with_a_job(
+    cloud: FakeCloud, tmp_path: Path
+) -> None:
+    lab = new_lab(cloud, tmp_path, spare_idle_seconds=0.05)
+    await lab.start()
+    await until(lambda: spares_ready(cloud, lab, 3))
+    await asyncio.sleep(0.1)
+    await lab.tidy()
+    await until(lambda: not cloud.forks)
+    await lab.tidy()
+    assert not cloud.forks
+    lab.wake()
+    await until(lambda: spares_ready(cloud, lab, 3))
+    await lab.close()
+
+
+async def test_spares_stay_while_a_copy_is_in_use(cloud: FakeCloud, tmp_path: Path) -> None:
+    lab = new_lab(cloud, tmp_path, spare_idle_seconds=0.05)
+    await lab.start()
+    async with lab.copy("job", "build"):
+        await until(lambda: spares_ready(cloud, lab, 3))
+        await asyncio.sleep(0.1)
+        await lab.tidy()
+        assert lab.spares_ready == 3
+    await lab.close()
+
+
+async def test_another_owners_sprites_are_left_alone(cloud: FakeCloud, tmp_path: Path) -> None:
+    theirs = [f"{PREFIX}bbbbbbbb-copy-1", f"{PREFIX}bbbbbbbb-golden-1"]
+    for name in [*theirs, f"{PREFIX}aaaaaaaa-copy-dead"]:
+        cloud.sprites[name] = []
+    lab = Lab(cloud, Limits(spare_copies=0), prefix=f"{PREFIX}aaaaaaaa-", lock_folder=tmp_path)
+    await lab.start()
+    await lab.close()
+    assert set(cloud.sprites) == {*theirs, golden_name(f"{PREFIX}aaaaaaaa-")}
