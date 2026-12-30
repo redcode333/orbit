@@ -16,7 +16,8 @@ Anything smaller you decide yourself, write as a rule, and list that rule's numb
 A request without numbers is normal: the numbers are the function's arguments, so do not ask for them.
 asked: if this request gives numbers, a JSON object of the keyword arguments that states exactly its
 situation, using nothing it did not say or a page did not show. Give every number it does give, even
-if another one the function needs is unknown. Otherwise an empty string.
+if another one the function needs is unknown. Something the request does not mention at all, such as
+a tip, is 0 or empty. Otherwise an empty string.
 Money goes in and comes out as the request writes it, such as 12.50, never as cents.
 
 The function is general: it must serve any request of the same kind. Names, who eats what, prices,

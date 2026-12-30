@@ -515,11 +515,13 @@ async def test_a_number_a_page_showed_is_not_called_unchecked(world: World) -> N
     assert (job.summary or "").startswith("For your numbers")
 
 
-async def test_a_refusal_for_want_of_a_number_says_which(world: World) -> None:
+async def test_a_program_that_fills_a_missing_number_itself_is_not_believed(world: World) -> None:
     world.script.plan = plan(asked='{"total": 90}', builders=1)
-    world.script.programs = [GOOD.replace("total, people", "total, people=0")]
+    world.script.programs = [GOOD.replace("total, people", "total, people=4")]
     job = await world.finish("split 90")
-    assert "ValueError. I had no value for people." in (job.summary or "")
+    assert world.finder.queries
+    assert "I have no value for people" in (job.summary or "")
+    assert "22.50" not in (job.summary or "")
 
 
 DEFAULTED = "If the rate is not provided, 20 percent is used."

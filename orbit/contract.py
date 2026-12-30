@@ -52,6 +52,16 @@ class Contract(Frozen):
     # The request's own numbers, as the function's arguments in JSON. Empty if it gave none.
     asked: str = ""
 
+    def numbers_missing(self) -> list[str]:
+        """Numbers the function takes that the request's arguments lack."""
+        if not self.asked:
+            return []
+        have = set(json.loads(self.asked))
+        kinds = ("number", "int", "float", "decimal")
+        return [
+            f.name for f in self.inputs if f.name not in have and f.type.lower().startswith(kinds)
+        ]
+
     def signature(self) -> str:
         return f"{self.function}({', '.join(f.name for f in self.inputs)})"
 

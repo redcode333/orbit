@@ -192,7 +192,9 @@ class Swarm:
         # A number nobody wrote came from the model's memory, so a Scout looks it up.
         contract = plan.contract()
         unsure = bool(
-            untraced(contract.asked, job.request) or built_in(contract.rules, job.request)
+            untraced(contract.asked, job.request)
+            or built_in(contract.rules, job.request)
+            or contract.numbers_missing()
         )
         wanted = max(len(plan.questions), 1) if plan.needs_web or unsure else 0
         scouts = self._how_many(job, Who.SCOUT, wanted)
@@ -286,18 +288,16 @@ class Swarm:
         if not contract.asked:
             return "I found no numbers in your request, so I did not run the program on any."
         given = plain(json.loads(contract.asked))
+        # A program may fill a gap with a number of its own, so its result is not shown.
+        if missing := contract.numbers_missing():
+            wanted = ", ".join(name.replace("_", " ") for name in missing)
+            return f"I could not work out your answer ({given}): I have no value for {wanted}."
         if not answer:
             return f"I could not run the program on your numbers ({given})."
         got = json.loads(answer)
-        if "raised" not in got:
-            return f"For your numbers:{lines(got['value'])}\n(I used {given}.)"
-        have = set(json.loads(contract.asked))
-        missing = [field.name for field in contract.inputs if field.name not in have]
-        if got["raised"] == "TypeError" and missing:
-            wanted = ", ".join(name.replace("_", " ") for name in missing)
-            return f"I could not work out your answer ({given}): I have no value for {wanted}."
-        lacking = f" I had no value for {', '.join(missing)}." if missing else ""
-        return f"The program refused your numbers ({given}): {got['raised']}.{lacking}"
+        if "raised" in got:
+            return f"The program refused your numbers ({given}): {got['raised']}."
+        return f"For your numbers:{lines(got['value'])}\n(I used {given}.)"
 
     # The rounds
 
