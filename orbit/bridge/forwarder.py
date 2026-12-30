@@ -27,6 +27,8 @@ def connections(gateway: str) -> list[dict[str, Any]]:
 
 class Forwarder(BaseHTTPRequestHandler):
     gateway = GATEWAY
+    # Keeps the connection, so that the port proxy opens one relay and not one per call.
+    protocol_version = "HTTP/1.1"
 
     def do_GET(self) -> None:
         self._pass_on()

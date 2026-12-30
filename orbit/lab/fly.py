@@ -154,6 +154,13 @@ class FlyClient:
         body = {"duration_ms": seconds * 1000}
         await self._send("POST", self._path(name, "/keep-awake"), json=body)
 
+    async def info(self, name: str) -> dict[str, Any]:
+        return (await self._send("GET", self._path(name)))[0]
+
+    async def service(self, name: str, service: str, definition: dict[str, Any]) -> None:
+        """Define a long-running process, replacing one of the same name."""
+        await self._send("PUT", self._path(name, f"/services/{service}"), json=definition)
+
     def _ours(self, name: str) -> None:
         if not name.startswith(self.prefix) or "/" in name:
             raise FlyError(f"refusing to touch {name!r}: outside the prefix {self.prefix!r}")
