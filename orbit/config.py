@@ -1,0 +1,20 @@
+import tomllib
+from pathlib import Path
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class Limits(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    max_running_helpers: int = Field(default=6, ge=1)
+    max_running_per_job: int = Field(default=3, ge=1)
+    seconds_per_task: float = Field(default=300, gt=0)
+    seconds_per_coordinator_call: float = Field(default=120, gt=0)
+    steps_per_task: int = Field(default=40, ge=1)
+    rounds_per_job: int = Field(default=6, ge=1)
+
+
+def load_limits(path: Path) -> Limits:
+    with path.open("rb") as file:
+        return Limits.model_validate(tomllib.load(file))

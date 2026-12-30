@@ -1,0 +1,194 @@
+"""Drives every job through planning, rounds of work and the decision."""
+
+import asyncio
+import logging
+from collections.abc import AsyncIterator, Awaitable, Mapping
+from pathlib import Path
+
+from orbit.config import Limits
+from orbit.db import Database
+from orbit.events import follow
+from orbit.interfaces import Coordinator, Helper
+from orbit.models import Event, Failed, JobView, Next, Role
+from orbit.runner import HelperRun, clean, run_task
+from orbit.slots import FairSlots
+from orbit.states import FINISHED_TASKS, JobState, TaskState
+from orbit.store import Receipt, Store
+
+log = logging.getLogger("orbit")
+
+
+class CoordinatorFailed(Exception):
+    pass
+
+
+class Engine:
+    def __init__(
+        self,
+        path: Path,
+        coordinator: Coordinator,
+        helpers: Mapping[Role, Helper],
+        limits: Limits,
+    ) -> None:
+        self.coordinator = coordinator
+        self.helpers = helpers
+        self.limits = limits
+        self._db = Database(path)
+        self._store = Store(self._db)
+        self._slots = FairSlots(limits.max_running_helpers, limits.max_running_per_job)
+        self._drivers: dict[str, asyncio.Task[None]] = {}
+        self._wake: dict[str, asyncio.Event] = {}
+        self._live: dict[str, set[HelperRun]] = {}
+        self._store.recover()
+
+    # Reading
+
+    def job(self, job_id: str) -> JobView:
+        return self._store.job(job_id)
+
+    def jobs(self) -> list[JobView]:
+        return self._store.jobs()
+
+    def events(self, after: int = 0) -> list[Event]:
+        return self._store.events(after)
+
+    def receipts(self, job_id: str) -> list[Receipt]:
+        return self._store.receipts(job_id)
+
+    def follow(self, after: int, keepalive: float = 15) -> AsyncIterator[Event | None]:
+        return follow(self._store, after, keepalive)
+
+    # What the owner does
+
+    def submit(self, request: str) -> JobView:
+        job_id = self._store.create_job(request)
+        self._wake[job_id] = asyncio.Event()
+        self._live[job_id] = set()
+        driver = asyncio.create_task(self._drive(job_id))
+        self._drivers[job_id] = driver
+        driver.add_done_callback(lambda _: self._forget(job_id))
+        return self.job(job_id)
+
+    def answer(self, job_id: str, text: str, task_id: str | None = None) -> None:
+        self._store.answer(job_id, text, task_id)
+        if wake := self._wake.get(job_id):
+            wake.set()
+
+    def approve(self, job_id: str) -> bool:
+        """True if this call is what approved it."""
+        if self._store.state(job_id) != JobState.WAITING_FOR_YOU:
+            return False
+        self._store.move_job(job_id, JobState.DONE)
+        return True
+
+    def reject(self, job_id: str) -> bool:
+        if self._store.state(job_id) != JobState.WAITING_FOR_YOU:
+            return False
+        return self._store.end_job(job_id, JobState.STOPPED, "you rejected it")
+
+    async def stop(self, job_id: str) -> bool:
+        for run in self._live.get(job_id, ()):
+            run.close()
+        stopped = self._store.end_job(job_id, JobState.STOPPED, "you stopped it")
+        if stopped and (driver := self._drivers.get(job_id)):
+            driver.cancel()
+            await asyncio.wait({driver}, timeout=0.9)
+        return stopped
+
+    async def close(self) -> None:
+        """Shut down without finishing jobs. The next start marks them stopped."""
+        for runs in self._live.values():
+            for run in runs:
+                run.close()
+        drivers = set(self._drivers.values())
+        for driver in drivers:
+            driver.cancel()
+        if drivers:
+            await asyncio.wait(drivers, timeout=1)
+        self._db.close()
+
+    # Driving a job
+
+    def _forget(self, job_id: str) -> None:
+        self._drivers.pop(job_id, None)
+        self._wake.pop(job_id, None)
+        self._live.pop(job_id, None)
+
+    async def _ask[T](self, call: Awaitable[T]) -> T:
+        try:
+            async with asyncio.timeout(self.limits.seconds_per_coordinator_call):
+                return await call
+        except asyncio.CancelledError:
+            raise
+        except BaseException as error:
+            raise CoordinatorFailed(f"{type(error).__name__}: {error}") from error
+
+    async def _drive(self, job_id: str) -> None:
+        try:
+            self._store.move_job(job_id, JobState.PLANNING)
+            specs = await self._ask(self.coordinator.plan(self.job(job_id)))
+            rounds = 0
+            while specs and rounds < self.limits.rounds_per_job:
+                self._store.add_tasks(job_id, specs)
+                rounds += 1
+                await self._run_round(job_id)
+                self._store.move_job(job_id, JobState.CHECKING)
+                view = self.job(job_id)
+                keys = {task.id for task in view.tasks if task.round == rounds}
+                found = tuple(f for f in view.findings if f.task_id in keys)
+                specs = await self._ask(self.coordinator.after_round(view, found))
+            if not rounds:
+                self._store.move_job(job_id, JobState.CHECKING)
+            decision = await self._ask(self.coordinator.decide(self.job(job_id)))
+            match decision.next:
+                case Next.ASK_OWNER:
+                    self._store.move_job(job_id, JobState.WAITING_FOR_YOU, decision.summary)
+                case Next.DONE:
+                    self._store.move_job(job_id, JobState.DONE, decision.summary)
+                case Next.FAILED:
+                    self._store.move_job(job_id, JobState.FAILED, why=decision.summary)
+        except Exception as error:
+            log.exception("job %s failed", job_id)
+            self._store.end_job(job_id, JobState.FAILED, clean(str(error)))
+
+    async def _run_round(self, job_id: str) -> None:
+        wake = self._wake[job_id]
+        runners: dict[str, asyncio.Task[None]] = {}
+        try:
+            while True:
+                wake.clear()
+                for runner in runners.values():
+                    if runner.done() and (error := runner.exception()):
+                        raise error
+                tasks = self._store.tasks(job_id)
+                if all(task.state in FINISHED_TASKS for task in tasks):
+                    return
+                states = {task.key: task.state for task in tasks}
+                for task in tasks:
+                    runner = runners.get(task.id)
+                    if task.state != TaskState.PENDING or (runner and not runner.done()):
+                        continue
+                    needs = {states[key] for key in task.depends_on}
+                    if needs & {TaskState.FAILED, TaskState.STOPPED}:
+                        why = "a task it depends on failed"
+                        self._store.finish_task(task.id, Failed(why=why))
+                        wake.set()
+                    elif needs <= {TaskState.DONE}:
+                        runner = asyncio.create_task(
+                            run_task(
+                                self._store,
+                                self._slots,
+                                self.limits,
+                                self.helpers[task.helper],
+                                job_id,
+                                task.id,
+                                self._live[job_id],
+                            )
+                        )
+                        runner.add_done_callback(lambda _: wake.set())
+                        runners[task.id] = runner
+                await wake.wait()
+        finally:
+            for runner in runners.values():
+                runner.cancel()
+            await asyncio.gather(*runners.values(), return_exceptions=True)
