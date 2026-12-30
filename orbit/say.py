@@ -1,0 +1,59 @@
+"""One event, in plain words, for a person watching a terminal."""
+
+from orbit.models import Event
+
+
+def _plain(value: object) -> str:
+    """Text that came from a model or a program cannot move the cursor or add lines."""
+    text = " ".join(str(value).split())
+    return "".join(c for c in text if c.isprintable())[:300]
+
+
+def in_words(event: Event) -> str:
+    data = {name: _plain(value) for name, value in event.data.items() if value is not None}
+    who = data.get("helper") or data.get("role") or "Orbit"
+    who = who.capitalize()
+    state, text = data.get("state", ""), data.get("text", "")
+    match event.kind:
+        case "job_created":
+            said = f"job received: {data.get('request', '')}"
+        case "job_state":
+            said = f"job is now {state.replace('_', ' ')}"
+            said += f": {data.get('summary') or data.get('why')}" if len(data) > 1 else ""
+        case "task_added":
+            said = "task added"
+        case "task_state":
+            said = f"task {state}" + (f": {data['why']}" if "why" in data else "")
+        case "progress":
+            said = text
+        case "finding_posted":
+            said = f"noted: {text}"
+        case "finding_passed":
+            said = f"was given finding {data.get('finding')} from {data.get('sender')}"
+        case "question_asked":
+            said = f"asks you: {text}"
+        case "question_answered":
+            said = f"you answered: {text}"
+        case "model_called":
+            said = f"asked {data['model']} ({data['tokens']} tokens, {data['seconds']}s)"
+        case "waiting_for_ai":
+            wait = f" for {data['seconds']}s" if "seconds" in data else ""
+            said = f"waiting for the AI{wait}"
+        case "model_switched":
+            said = f"switched to {data['model']} because {data['instead_of']} is busy"
+        case "memory_used":
+            said = f"remembered ({data.get('type')}): {text}"
+        case "memory_saved":
+            said = f"saved to {data.get('type')}: {text}"
+        case "memory_off":
+            said = "memory is off, so the job runs without it"
+        case "memory_refused":
+            said = "refused to save something that looked like a secret"
+        case "not_learned":
+            said = f"could not learn from this job: {data.get('why', '')}"
+        case kind if kind.startswith("copy_"):
+            step = kind.removeprefix("copy_")
+            said = f"copy {data.get('sprite')} {step} ({data.get('seconds')}s)"
+        case kind:
+            said = f"{kind} {data}"
+    return f"{who}: {said}"
