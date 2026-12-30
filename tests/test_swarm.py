@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from orbit.board import Board
 from orbit.brain.brain import Brain
 from orbit.brain.provider import Ask, ProviderError, Raw, Source
 from orbit.config import Limits
@@ -16,7 +17,11 @@ from orbit.helpers.breaker import Breaker
 from orbit.helpers.builder import Builder
 from orbit.helpers.coordinator import Swarm
 from orbit.helpers.judge import Judge
+from orbit.helpers.learner import Learner
 from orbit.helpers.scout import Scout
+from orbit.memory.local import LocalMemory
+from orbit.memory.memory import Memory
+from orbit.memory.record import Kind
 from orbit.models import JobView, Role
 from orbit.states import JobState
 
@@ -133,19 +138,22 @@ class World:
         models = {"gemini-3.8-flash": roomy, "gemini-3.5-flash-lite": roomy}
         self.brain = Brain(self.model, Limits.model_validate({"models": models}))
         self.lab = LocalLab()
+        self.memory = Memory(LocalMemory(), "me")
+        board = Board(self.brain, self.memory)
         limits = Limits(max_running_helpers=20, max_running_per_job=14, rounds_per_job=10)
         self.engine = Engine(
             folder / "o.db",
-            Swarm(self.brain, keep=folder / "jobs"),
+            Swarm(self.brain, self.memory, keep=folder / "jobs"),
             {
-                Role.SCOUT: Scout(self.brain),
-                Role.BUILDER: Builder(self.brain),
-                Role.BREAKER: Breaker(self.brain),
-                Role.JUDGE: Judge(self.brain),
+                Role.SCOUT: Scout(self.brain, board),
+                Role.BUILDER: Builder(self.brain, board),
+                Role.BREAKER: Breaker(self.brain, board),
+                Role.JUDGE: Judge(self.brain, board),
             },
             limits,
             self.lab,
             self.brain,
+            Learner(self.brain, self.memory),
         )
 
     async def finish(self, request: str = "split a bill") -> JobView:
@@ -297,3 +305,29 @@ async def test_the_top_three_are_kept_with_their_files(world: World, tmp_path: P
         "contract.txt",
     ]
     assert (kept[0] / "main.py").read_text().startswith("def split")
+
+
+async def test_a_passing_program_is_kept_as_a_tool_and_tried_first_next_time(world: World) -> None:
+    world.script.plan = plan(builders=1)
+    await world.finish("split a dinner bill")
+    await until(lambda: any(d["type"] == Kind.TOOLS for d in world.told("memory_saved")))
+    (tool,) = await world.memory.every(Kind.TOOLS)
+    assert "def split" in tool.data
+
+    job = await world.finish("split our dinner bill again")
+    assert job.state == JobState.DONE, job.why
+    assert world.told("tool_found")
+    names = [scored["name"] for scored in judged(job)["ranked"]]
+    assert sorted(names) == ["Builder 1", "Memory"]
+    assert "a tested program from an earlier job" in world.prompts("You are Builder")[-1]
+    assert "earlier contract" in world.prompts("You are Orbit")[-1]
+
+
+async def test_a_builder_uses_what_another_found_and_it_is_recorded(world: World) -> None:
+    world.script.plan = plan(builders=2, approaches=["directly", "slowly"])
+    # Both get it wrong at first, so each has something to read before its second try.
+    wrong = [GOOD.replace("total / people", "0"), GOOD.replace("total / people", "1")]
+    world.script.programs = [*wrong, GOOD]
+    await world.finish()
+    used = [(d["name"], d["sender"]) for d in world.told("finding_used")]
+    assert ("Builder 1", "Builder 2") in used or ("Builder 2", "Builder 1") in used

@@ -39,6 +39,8 @@ class Brief(Frozen):
     # A program to start from, and what it got wrong.
     start: str = ""
     faults: str = ""
+    # A tool from memory, as JSON: a program that passed before, and its cases.
+    tool: str = ""
     # Cases kept from earlier rounds, as JSON, and the ids already checked against their rule.
     cases: str = ""
     checked: tuple[str, ...] = ()

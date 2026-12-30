@@ -13,6 +13,7 @@ import httpx
 import uvicorn
 
 from orbit.api import create_app
+from orbit.board import Board
 from orbit.brain.brain import Brain
 from orbit.brain.gemini import Gemini
 from orbit.bridge.connect import gateway, listed
@@ -92,14 +93,15 @@ async def running(
         say("lab: checking the golden Sprite and forking spares")
         await lab.start()
         try:
+            board = Board(brain, memory)
             engine = Engine(
                 database,
                 Swarm(brain, memory, keep=folder / "jobs"),
                 {
-                    Role.SCOUT: Scout(brain),
-                    Role.BUILDER: Builder(brain),
-                    Role.BREAKER: Breaker(brain),
-                    Role.JUDGE: Judge(brain),
+                    Role.SCOUT: Scout(brain, board),
+                    Role.BUILDER: Builder(brain, board),
+                    Role.BREAKER: Breaker(brain, board),
+                    Role.JUDGE: Judge(brain, board),
                 },
                 limits,
                 lab,

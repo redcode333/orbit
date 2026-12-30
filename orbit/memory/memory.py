@@ -14,8 +14,17 @@ from orbit.models import Frozen
 ADVICE = (Kind.LESSONS, Kind.TOOLS, Kind.LIKES)
 FEW = 3
 
-# Given a new lesson and some old ones, the id of the one it contradicts, or nothing.
-Judge = Callable[[str, Sequence[Record]], Awaitable[str | None]]
+
+class Relation(Frozen):
+    """How a new lesson stands to one old one."""
+
+    id: str
+    # "contradicts": both cannot be right. "related": better as one.
+    how: str
+    merged: str = ""
+
+
+Judge = Callable[[str, Sequence[Record]], Awaitable[Relation | None]]
 
 
 class SecretRefused(Exception):
@@ -57,19 +66,38 @@ class Memory:
         return f"{self._space}-{kind}"
 
     async def save(self, record: Record, judge: Judge | None = None) -> bool:
-        """False if memory is down. A lesson that contradicts an old one replaces it."""
-        _check(record.text, record.source)
+        """False if memory is down.
+
+        A related old lesson is joined into the new one. Where two disagree the proven one wins.
+        Either way the newer keeps a link to what it replaced.
+        """
+        _check(record.text, record.source, record.data)
         try:
             if judge and record.kind == Kind.LESSONS:
                 old = await self._similar(record)
-                chosen = await judge(record.text, old) if old else None
-                if replaced := next((r for r in old if r.id == chosen), None):
-                    record = record.model_copy(update={"replaces": replaced.id})
-                    await self._write(replaced.model_copy(update={"replaced_by": record.id}))
+                relation = await judge(record.text, old) if old else None
+                match = next((r for r in old if relation and r.id == relation.id), None)
+                if relation and match:
+                    if relation.how == "contradicts" and match.proven and not record.proven:
+                        return True
+                    update: dict[str, object] = {"replaces": match.id}
+                    if relation.how == "related" and relation.merged:
+                        _check(relation.merged)
+                        update |= {
+                            "text": relation.merged,
+                            "proven": record.proven and match.proven,
+                        }
+                    await self.replace(match, record.model_copy(update=update))
+                    return True
             await self._write(record)
         except MemoryDown:
             return False
         return True
+
+    async def replace(self, old: Record, new: Record) -> None:
+        _check(new.text, new.source, new.data)
+        await self._write(old.model_copy(update={"replaced_by": new.id}))
+        await self._write(new)
 
     async def recall(self, query: str, kinds: Sequence[Kind] = ADVICE) -> Recall:
         """The few memories of each kind that fit."""

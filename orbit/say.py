@@ -55,8 +55,14 @@ def in_words(event: Event) -> str:
                 f"{data.get('faults')} cases failed, back to the builders, "
                 f"round {data.get('round')}"
             )
-        case "memory_used":
-            said = f"remembered ({data.get('type')}): {text}"
+        case "finding_shared":
+            said = f"shared: {text}"
+        case "finding_used":
+            said = f"used a finding from {data.get('sender')}: {text}"
+        case "lesson_refused":
+            said = f"refused a lesson that says nothing exact: {text}"
+        case "tool_found":
+            said = f"found an earlier tool in memory: {text}"
         case "memory_saved":
             said = f"saved to {data.get('type')}: {text}"
         case "memory_off":

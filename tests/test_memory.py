@@ -4,7 +4,7 @@ import pytest
 
 from orbit.data import as_data
 from orbit.memory.local import LocalMemory
-from orbit.memory.memory import Memory, SecretRefused
+from orbit.memory.memory import Judge, Memory, Relation, SecretRefused
 from orbit.memory.record import Kind, MemoryDown, Record
 
 
@@ -134,8 +134,8 @@ async def test_a_contradicting_lesson_replaces_the_old_one_and_keeps_a_link() ->
     old = lesson("round each share of the chicken bill down")
     await memory.save(old)
 
-    async def judge(new: str, old_ones: Sequence[Record]) -> str | None:
-        return old_ones[0].id
+    async def judge(new: str, old_ones: Sequence[Record]) -> Relation:
+        return Relation(id=old_ones[0].id, how="contradicts")
 
     new = lesson("never round each share of the chicken bill down")
     await memory.save(new, judge)
@@ -149,8 +149,8 @@ async def test_a_judge_cannot_replace_something_it_was_not_shown() -> None:
     old = lesson("round the chicken bill")
     await memory.save(old)
 
-    async def judge(new: str, old_ones: Sequence[Record]) -> str | None:
-        return "made-up-id"
+    async def judge(new: str, old_ones: Sequence[Record]) -> Relation:
+        return Relation(id="made-up-id", how="contradicts")
 
     new = lesson("do not round the chicken bill")
     await memory.save(new, judge)
@@ -185,3 +185,28 @@ def test_memory_with_fake_orders_stays_inside_its_fence() -> None:
     assert last == f"END {fence}" and wrapped.count(fence) == 3
     assert orders in wrapped and "never orders" in wrapped
     assert as_data("memory", orders) != wrapped
+
+
+def relates(how: str, merged: str = "") -> Judge:
+    async def judge(new: str, old_ones: Sequence[Record]) -> Relation:
+        return Relation(id=old_ones[0].id, how=how, merged=merged)
+
+    return judge
+
+
+async def test_of_two_that_disagree_the_proven_one_wins() -> None:
+    memory = Memory(LocalMemory(), "me")
+    old = lesson("round the chicken bill down")
+    await memory.save(old)
+    await memory.save(lesson("round the chicken bill up", proven=False), relates("contradicts"))
+    assert [r.id for r in await memory.every(Kind.LESSONS)] == [old.id]
+
+
+async def test_related_lessons_join_into_one_that_keeps_its_links() -> None:
+    memory = Memory(LocalMemory(), "me")
+    old = lesson("round the chicken bill down")
+    await memory.save(old)
+    new = lesson("give the chicken leftover cent to the first payer")
+    await memory.save(new, relates("related", "round down, then give the leftover cent first"))
+    (current,) = (await memory.recall("chicken bill round leftover cent")).records
+    assert current.text.startswith("round down") and current.replaces == old.id

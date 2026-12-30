@@ -27,6 +27,8 @@ class Record(Frozen):
     proven: bool
     replaces: str | None = None
     replaced_by: str | None = None
+    # What goes with the text and is not searched, such as a tool's program and cases.
+    data: str = ""
 
     @classmethod
     def new(cls, *, text: str, kind: Kind, job_id: str, source: str, proven: bool) -> "Record":

@@ -35,6 +35,9 @@ create table if not exists events(
   data text not null, time text not null);
 create table if not exists asked(
   id integer primary key autoincrement, job_id text not null, question text not null, answer text);
+create table if not exists shared(
+  id integer primary key autoincrement, job_id text not null, author text not null,
+  role text not null, text text not null, time text not null);
 create table if not exists options(name text primary key, value text not null);
 create table if not exists settings(
   role text primary key, model text not null, effort text not null);

@@ -10,6 +10,7 @@ from collections.abc import Sequence
 
 from pydantic import BaseModel
 
+from orbit.board import Board, Lesson
 from orbit.brain.brain import Brain
 from orbit.brain.settings import Who
 from orbit.contract import Case, Contract, same
@@ -18,6 +19,7 @@ from orbit.helpers.harness import Ran, judge_case, run_cases, told
 from orbit.helpers.results import Built, Cases, Fault, Judged, Scored
 from orbit.interfaces import Tools
 from orbit.models import Done, Failed, Finding, Outcome, Role, Task
+from orbit.tools import Tool
 
 
 class Ruling(BaseModel):
@@ -43,8 +45,9 @@ def agrees(case: Case, ruling: Ruling) -> bool:
 
 
 class Judge:
-    def __init__(self, brain: Brain) -> None:
+    def __init__(self, brain: Brain, board: Board | None = None) -> None:
         self.brain = brain
+        self.board = board or Board(brain)
 
     async def run(self, task: Task, notes: Sequence[Finding], tools: Tools) -> Outcome:
         contract = Contract.model_validate_json(task.brief.contract)
@@ -58,8 +61,12 @@ class Judge:
                 programs[built.name] = built.program
             elif note.helper == Role.BREAKER:
                 cases |= {c.id: c for c in Cases.model_validate_json(note.text).cases}
-        if task.brief.start:
-            programs["Memory"] = task.brief.start
+        if task.brief.tool:
+            tool = Tool.model_validate_json(task.brief.tool)
+            programs["Memory"] = tool.program
+            old = tool.fitting(contract)
+            cases |= {case.id: case for case in old if case.id not in cases}
+            await tools.progress(f"testing the program from memory, with {len(old)} old cases")
         if not programs or not cases:
             return Failed(why="there is nothing to judge")
         every = list(cases.values())
@@ -105,6 +112,13 @@ class Judge:
                 )
             )
         ranked.sort(key=Scored.rank)
+        for fault in ranked[0].faults[:3]:
+            lesson = Lesson(
+                case=f"{contract.function}(**{fault.case.given})",
+                wrong=f"the best program {fault.got} but rule {fault.case.rule} "
+                f"requires {fault.case.wanted()}",
+            )
+            await self.board.tell(task.job_id, "Judge 1", Role.JUDGE, lesson)
         for place, scored in enumerate(ranked, 1):
             await tools.progress(
                 f"{place}. {scored.name} passed {scored.passed} of {scored.total} "

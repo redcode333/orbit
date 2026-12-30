@@ -31,6 +31,7 @@ from orbit.models import (
 )
 from orbit.states import TaskState
 from orbit.store import name_of
+from orbit.tools import Tool, find_tool
 
 FIX_ROUNDS = 3
 ANGLES = (
@@ -132,12 +133,14 @@ class Swarm:
         self.keep = keep
 
     async def plan(self, job: JobView) -> Sequence[TaskSpec] | Question:
-        plan = await self._write_contract(job, ())
+        tool = await self._tool(job)
+        plan = await self._write_contract(job, (), tool)
         if plan.question.strip() and not job.answers:
             return Question(text=plan.question.strip()[:500])
         scouts = self._how_many(job, Who.SCOUT, len(plan.questions) if plan.needs_web else 0)
+        carried = tool.model_dump_json() if tool else ""
         if not scouts:
-            return self._builders(job, plan)
+            return self._builders(job, plan, tool=carried)
         asked = plan.questions or [job.request]
         return tuple(
             _spec(
@@ -150,6 +153,7 @@ class Swarm:
                     stop_when="you have them",
                     contract=plan.model_dump_json(),
                     approach=asked[(n - 1) % len(asked)],
+                    tool=carried,
                 ),
             )
             for n in range(1, scouts + 1)
@@ -161,9 +165,11 @@ class Swarm:
         last = {task.helper for task in job.tasks if task.round == job.round}
         if Role.SCOUT in last:
             facts = _results(job, Role.SCOUT)
-            kept = Plan.model_validate_json(_latest(job, Role.SCOUT)[0].brief.contract)
-            plan = await self._write_contract(job, facts) if facts else kept
-            return self._builders(job, plan, [fact.id for fact in facts])
+            brief = _latest(job, Role.SCOUT)[0].brief
+            tool = Tool.model_validate_json(brief.tool) if brief.tool else None
+            kept = Plan.model_validate_json(brief.contract)
+            plan = await self._write_contract(job, facts, tool) if facts else kept
+            return self._builders(job, plan, [fact.id for fact in facts], brief.tool)
         builders = _results(job, Role.BUILDER)
         if Role.BUILDER in last:
             if not builders:
@@ -194,7 +200,9 @@ class Swarm:
 
     # The rounds
 
-    def _builders(self, job: JobView, plan: Plan, facts: Sequence[int] = ()) -> Sequence[TaskSpec]:
+    def _builders(
+        self, job: JobView, plan: Plan, facts: Sequence[int] = (), tool: str = ""
+    ) -> Sequence[TaskSpec]:
         contract = plan.contract()
         self.brain.store.job_event(job.id, "contract", text=contract.text())
         for number in contract.chosen:
@@ -227,7 +235,11 @@ class Swarm:
                 n,
                 job.round + 1,
                 _brief(
-                    job, contract, "the function", approach=approaches[(n - 1) % len(approaches)]
+                    job,
+                    contract,
+                    "the function",
+                    approach=approaches[(n - 1) % len(approaches)],
+                    tool=tool,
                 ),
                 facts,
             )
@@ -267,7 +279,8 @@ class Swarm:
                 "cases": Cases(cases=judged.cases).model_dump_json(),
                 "checked": judged.checked,
             }
-        brief = _brief(job, self._contract(job), "a ranking", **carried)
+        tool = next((t.brief.tool for t in job.tasks if t.brief.tool), "")
+        brief = _brief(job, self._contract(job), "a ranking", tool=tool, **carried)
         # Breakers' cases from before a fix are already among the carried ones, less those dropped.
         roles = (Role.BUILDER,) if judged else (Role.BUILDER, Role.BREAKER)
         notes = [f.id for role in roles for f in _results(job, role)]
@@ -306,6 +319,7 @@ class Swarm:
                 approach=task.brief.approach,
                 start=own.program,
                 faults=faults,
+                cases=Cases(cases=tuple(f.case for f in own.faults[:6])).model_dump_json(),
             )
             specs.append(_spec("builder", n, job.round + 1, brief))
         return tuple(specs)
@@ -337,11 +351,35 @@ class Swarm:
             self.brain.store.job_event(job.id, "fewer", role=who, using=using, allowed=allowed)
         return using
 
-    async def _write_contract(self, job: JobView, facts: Sequence[Finding]) -> Plan:
+    async def _tool(self, job: JobView) -> Tool | None:
+        """Look in memory first for a program that did something like this."""
+        if self.memory is None:
+            return None
+        found = await find_tool(self.memory, job.request)
+        if found is None:
+            return None
+        record, tool = found
+        self.brain.store.job_event(
+            job.id,
+            "tool_found",
+            memory=record.id,
+            text=f"{tool.contract.signature()}, from job {record.job_id}",
+        )
+        return tool
+
+    async def _write_contract(
+        self, job: JobView, facts: Sequence[Finding], tool: Tool | None = None
+    ) -> Plan:
         parts = [f"The job: {job.request}"]
         parts += [f"You asked: {a.question}\nThe owner said: {a.answer}" for a in job.answers]
         for fact in facts:
             parts.append(as_data("found by Scout", Facts.model_validate_json(fact.text).facts))
+        if tool:
+            parts.append(
+                "An earlier program passed this contract. If it fits, keep its function name and "
+                "inputs, so that it and its tests still work; make any new input optional.\n"
+                + as_data("earlier contract", tool.contract.text())
+            )
         parts.append(
             f"Scouts allowed: {self.brain.count(Who.SCOUT)}. "
             f"Builders allowed: {self.brain.count(Who.BUILDER)}."
