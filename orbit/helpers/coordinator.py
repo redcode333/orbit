@@ -66,6 +66,8 @@ class Part(BaseModel):
 
 
 class Plan(BaseModel):
+    # People, places and things named in this request alone. Listed first, then kept out of rules.
+    names: list[str] = []
     question: str
     needs_web: bool
     questions: list[str]
@@ -78,6 +80,10 @@ class Plan(BaseModel):
     parts: list[Part]
     builders: int
     approaches: list[str]
+
+    def named_in_rules(self) -> list[str]:
+        text = " ".join([*self.rules, *(f.name + " " + f.meaning for f in self.inputs)])
+        return [n for n in self.names if n and re.search(rf"\b{re.escape(n)}\b", text, re.I)]
 
     def contract(self) -> Contract:
         bare = Contract(
@@ -396,7 +402,9 @@ class Swarm:
         if tool:
             parts.append(
                 "An earlier program passed this contract. If it fits, keep its function name and "
-                "inputs, so that it and its tests still work; make any new input optional.\n"
+                "inputs, so that it and its tests still work; make any new input optional. Change "
+                "any rule that names a particular person or amount, and add rules and inputs for "
+                "what this job needs and it does not cover.\n"
                 + as_data("earlier contract", tool.contract.text())
             )
         parts.append(
@@ -406,4 +414,12 @@ class Swarm:
         if self.brain.always_all():
             parts.append("All of them will be used: give that many questions and approaches.")
         model = self.brain.model(job.id, Who.ORBIT)
-        return (await model.ask("\n\n".join(parts), Plan, system=instructions("orbit"))).value
+        system = instructions("orbit")
+        plan = (await model.ask("\n\n".join(parts), Plan, system=system)).value
+        if named := plan.named_in_rules():
+            parts.append(
+                f"Your rules named {', '.join(named)}. Those belong to this request only. Write "
+                "the contract again so that they are inputs, and name them only in examples."
+            )
+            plan = (await model.ask("\n\n".join(parts), Plan, system=system)).value
+        return plan

@@ -52,6 +52,7 @@ def plan(**more: object) -> str:
     base: dict[str, object] = {
         "question": "",
         "needs_web": False,
+        "names": [],
         "questions": ["what is usual?", "what about tips?"],
         "function": "split",
         "inputs": [
@@ -73,10 +74,12 @@ class Script:
     """Answers by who is asking, since helpers run at the same time."""
 
     plan: str
+    plans: list[str]
     programs: list[str]
 
     def __init__(self) -> None:
         self.plan = plan()
+        self.plans: list[str] = []
         self.programs = [GOOD]
         self.fixed = GOOD
         self.cases = [case(12, 3, 4)]
@@ -101,7 +104,7 @@ class Script:
                 )
             return json.dumps({"rulings": rulings})
         if "You are Orbit" in system:
-            return self.plan
+            return self.plans.pop(0) if self.plans else self.plan
         if "You are Breaker" in system:
             return json.dumps({"cases": self.cases})
         fixing = "gets wrong" in prompt
@@ -367,3 +370,11 @@ async def test_a_handed_over_result_names_who_and_whom(world: World) -> None:
     await world.finish()
     handed = world.told("finding_passed")
     assert handed and all(d["name"] and d["sender"][-1].isdigit() for d in handed)
+
+
+async def test_a_name_from_the_request_may_not_become_a_rule(world: World) -> None:
+    named = plan(names=["Ravi"], rules=["Ravi pays nothing.", "Refuse no people."], builders=1)
+    world.script.plans = [named, plan(names=["Ravi"], builders=1)]
+    await world.finish()
+    text = world.told("contract")[0]["text"]
+    assert "Ravi" not in text and "equal share" in text
