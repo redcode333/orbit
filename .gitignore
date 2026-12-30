@@ -1,0 +1,11 @@
+reference/
+.env*
+.orbit-keys.json
+*.db
+*.db-wal
+*.db-shm
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.venv/
+*.egg-info/
