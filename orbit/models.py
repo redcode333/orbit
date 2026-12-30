@@ -1,0 +1,135 @@
+from datetime import datetime
+from enum import StrEnum
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from orbit.states import JobState, TaskState
+
+
+class Role(StrEnum):
+    SCOUT = "scout"
+    BUILDER = "builder"
+    BREAKER = "breaker"
+
+
+class FindingKind(StrEnum):
+    NOTE = "note"
+    RESULT = "result"
+
+
+class Frozen(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+
+class Brief(Frozen):
+    goal: str
+    bring_back: str
+    tools: tuple[str, ...] = ()
+    stop_when: str
+
+
+class TaskSpec(Frozen):
+    """A task the coordinator wants run. `notes` are ids of findings to hand to the helper."""
+
+    key: str
+    helper: Role
+    brief: Brief
+    depends_on: tuple[str, ...] = ()
+    notes: tuple[int, ...] = ()
+
+
+class Answer(Frozen):
+    question: str
+    answer: str
+
+
+class Task(Frozen):
+    """What a helper is given. It holds nothing about other helpers' work."""
+
+    id: str
+    job_id: str
+    key: str
+    helper: Role
+    brief: Brief
+    round: int
+    depends_on: tuple[str, ...]
+    answers: tuple[Answer, ...] = ()
+
+
+class NewFinding(Frozen):
+    text: str
+    evidence: str = ""
+
+
+class Finding(Frozen):
+    id: int
+    job_id: str
+    task_id: str
+    helper: Role
+    kind: FindingKind
+    text: str
+    evidence: str
+    time: datetime
+
+
+class Done(Frozen):
+    """`result` can be passed on. `reasoning` stays with the task and reaches no helper."""
+
+    result: str
+    evidence: str = ""
+    reasoning: str = ""
+
+
+class Question(Frozen):
+    text: str = Field(min_length=1)
+
+
+class Failed(Frozen):
+    why: str
+
+
+Outcome = Done | Question | Failed
+
+
+class TaskView(Frozen):
+    id: str
+    key: str
+    helper: Role
+    round: int
+    state: TaskState
+    brief: Brief
+    depends_on: tuple[str, ...]
+    result: str | None
+    why: str | None
+    question: str | None
+
+
+class JobView(Frozen):
+    id: str
+    request: str
+    state: JobState
+    round: int
+    summary: str | None
+    why: str | None
+    created: datetime
+    tasks: tuple[TaskView, ...] = ()
+    findings: tuple[Finding, ...] = ()
+
+
+class Next(StrEnum):
+    ASK_OWNER = "ask_owner"
+    DONE = "done"
+    FAILED = "failed"
+
+
+class Decision(Frozen):
+    next: Next
+    summary: str
+
+
+class Event(Frozen):
+    id: int
+    job_id: str
+    kind: str
+    data: dict[str, str | int | None]
+    time: datetime
