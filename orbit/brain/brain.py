@@ -215,6 +215,7 @@ class Brain:
         settings = self.settings(caller.who)
         first = settings.model
         choices = [first] if first == LITE else [first, LITE]
+        last = ""
         for model in choices:
             ask = Ask(
                 model=model,
@@ -234,13 +235,14 @@ class Brain:
                 try:
                     return await self._queued(caller, ask, switched), model
                 except TooBusy as busy:
+                    last = str(busy)
                     if attempt + 1 == ATTEMPTS:
                         break
                     wait = min(busy.wait or 2.0 ** (attempt + 1), MOST_WAIT)
                     wait *= 1 + random.random() / 4
                     self._event(caller, "waiting_for_ai", model=model, seconds=round(wait, 1))
                     await self._sleep(wait)
-        raise Unavailable(f"the AI is busy: {' and '.join(choices)} both refused")
+        raise Unavailable(f"the AI is busy: {' and '.join(choices)} refused ({last[:200]})")
 
     async def _queued(self, caller: Model, ask: Ask, switched: str | None) -> Raw:
         line = self._lines.get(ask.model)

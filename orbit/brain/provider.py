@@ -40,8 +40,8 @@ class ProviderError(Exception):
 class TooBusy(ProviderError):
     """Too many requests, or the service is overloaded. `wait` is what it asked for."""
 
-    def __init__(self, wait: float | None) -> None:
-        super().__init__("too many requests")
+    def __init__(self, wait: float | None, message: str = "too many requests") -> None:
+        super().__init__(message)
         self.wait = wait
 
 
