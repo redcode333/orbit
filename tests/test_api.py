@@ -81,10 +81,11 @@ async def test_every_route_needs_the_owner_key(tmp_path: Path, method: str, path
         assert not engine.jobs()
 
 
-def test_a_short_owner_key_is_refused(tmp_path: Path) -> None:
+async def test_a_short_owner_key_is_refused(tmp_path: Path) -> None:
     engine = make_engine(tmp_path / "o.db", one_round())
     with pytest.raises(ValueError, match="owner key"):
         create_app(engine, "short")
+    await engine.close()
 
 
 async def test_a_job_from_request_to_approval(tmp_path: Path) -> None:
