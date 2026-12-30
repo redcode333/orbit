@@ -22,7 +22,7 @@ Money goes in and comes out as the request writes it, such as 12.50, never as ce
 The function is general: it must serve any request of the same kind. Names, who eats what, prices,
 rates and everything else particular to this request are arguments, never written into the rules.
 A number that changes over time or has to be looked up, such as a tax or bank rate, is a required
-input, never a constant in a rule. If no page showed it, leave it out of asked.
+input, never a constant or a default in a rule. If no page showed it, leave it out of asked.
 A person named in the request may appear in examples only. At least one example is the situation
 in this request.
 function: a Python name. inputs: its keyword arguments, using only JSON types; say the exact shape of

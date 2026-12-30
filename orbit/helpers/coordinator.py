@@ -31,7 +31,7 @@ from orbit.models import (
     TaskSpec,
     TaskView,
 )
-from orbit.numbers import untraced
+from orbit.numbers import built_in, untraced
 from orbit.plain import answer as lines
 from orbit.plain import plain
 from orbit.states import TaskState
@@ -190,7 +190,10 @@ class Swarm:
         if plan.question.strip() and not job.answers:
             return Question(text=plan.question.strip()[:500])
         # A number nobody wrote came from the model's memory, so a Scout looks it up.
-        unsure = bool(untraced(plan.contract().asked, job.request))
+        contract = plan.contract()
+        unsure = bool(
+            untraced(contract.asked, job.request) or built_in(contract.rules, job.request)
+        )
         wanted = max(len(plan.questions), 1) if plan.needs_web or unsure else 0
         scouts = self._how_many(job, Who.SCOUT, wanted)
         carried = tool.model_dump_json() if tool else ""
@@ -265,7 +268,10 @@ class Swarm:
                 "I could not search the web, so any rate, price or law used here comes from the "
                 "model's memory and is not checked.",
             )
-        elif unsure := untraced(contract.asked, job.request, *found):
+        elif unsure := [
+            *untraced(contract.asked, job.request, *found),
+            *built_in(contract.rules, job.request, *found),
+        ]:
             said.insert(
                 0,
                 f"Not checked: {', '.join(unsure)} is not in your request or on any page I read, "
@@ -507,6 +513,11 @@ class Swarm:
             wrong.append(
                 "The program runs sealed and cannot look anything up. Make each such value a "
                 "required input, with no default, and put the value a page showed in asked."
+            )
+        if numbers := built_in(plan.rules, job.request):
+            wrong.append(
+                f"A rule of yours uses {', '.join(numbers)} when the caller gives nothing. Make "
+                "that a required input with no default."
             )
         if not plan.contract().asked and any(map(str.isdigit, job.request)):
             wrong.append("The request gives numbers. Put every one it gives in asked.")

@@ -520,3 +520,20 @@ async def test_a_refusal_for_want_of_a_number_says_which(world: World) -> None:
     world.script.programs = [GOOD.replace("total, people", "total, people=0")]
     job = await world.finish("split 90")
     assert "ValueError. I had no value for people." in (job.summary or "")
+
+
+DEFAULTED = "If the rate is not provided, 20 percent is used."
+
+
+async def test_a_number_built_in_as_a_default_is_sent_back(world: World) -> None:
+    world.script.plans = [plan(rules=[DEFAULTED], builders=1), plan(builders=1)]
+    await world.finish()
+    asked = world.prompts("You are Orbit")
+    assert len(asked) == 2 and "20" in asked[1].split("Write the contract again")[0]
+
+
+async def test_a_default_that_survives_is_named_in_the_answer(world: World) -> None:
+    world.script.plan = plan(rules=[DEFAULTED], asked='{"total": 90, "people": 4}', builders=1)
+    world.script.search = (Page(title="x", url="https://example.org", content="nothing"),)
+    job = await world.finish("split 90 between 4")
+    assert "Not checked: 20 is not in your request" in (job.summary or "")
