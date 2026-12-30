@@ -3,26 +3,36 @@
 A personal helper that takes a request, sends a small team of AI helpers, tests their work and asks
 before keeping anything.
 
-This repository holds steps 1 to 3 of 7: the engine, the sealed copies, the brain and the memory.
+This repository holds steps 1 to 4 of 7: the engine, the sealed copies, the brain, the memory and
+the swarm.
 
 ## What works today
 
-- Jobs with a fixed table of allowed state changes, tasks with dependencies, stop, questions,
-  approve and reject, and every change saved with an event in one SQLite transaction.
-- Three helpers on Gemini. Scout searches the web and returns facts with links. Builder writes a
-  small Python program and its checks, runs them in a sealed copy and fixes them. Breaker gets the
-  request, the program and its output, never Builder's reasoning, and attacks it in another copy.
-  Plain code reads exit codes to decide what passed.
-- A simple coordinator: Scout if facts are needed, then Builder, then Breaker.
-- One queue for every model call, with per-model limits, retries, a lighter model when the usual
-  one is busy, a token limit per job and a record of each call.
-- Long-term memory on Pinecone, searched by meaning and by exact words.
-- `orbit serve`, `orbit ask` and `orbit connectors`, and an HTTP API.
+- **One contract per job.** Before anyone builds, Orbit writes the function's name, inputs, output,
+  numbered rules and exact examples. It asks you one question only if an unclear point changes the
+  answer. Every program has the same function, so the same tests run on all of them.
+- **A team.** Up to 6 Scouts, 6 Builders and 6 Breakers (2, 5 and 1 by default), each in a Sprite of
+  its own, working at once. A small job uses fewer and says so. Jobs wait for a free Sprite.
+- **Tests as data.** The Breaker returns cases: input, expected answer and rule number. Plain code
+  runs them. Orbit drops a failing case that no rule supports. Real faults go back to the Builders
+  with the exact case, for up to 3 rounds.
+- **Ranking by plain code:** passed every case, then faster, then shorter. The best three are saved
+  in the data folder under `jobs/`.
+- **A shared brain.** A helper's finding is visible to the others at once. Lessons must name the
+  exact case. A passing program is kept in memory with its contract and cases, found again, improved
+  and tested again.
+- A daily limit on model spend, $2 at list price unless you change it.
+- `orbit serve`, `ask`, `settings` and `connectors`, and an HTTP API.
 
 ## What does not work yet
 
-- Scout's web search: Google answered "quota exceeded" for every model on the account used here.
-- A program the Breaker breaks is not sent back to Builder. The job fails. That is step 4.
+- **Web search.** On the free Gemini tier used here the search quota is zero, so Scouts fail and the
+  job goes on without them, and says that nothing was looked up.
+- **The free tier is small:** 20 requests a day each for `gemini-3.8-flash` and `gemini-3.6-flash`.
+  Live runs mostly used `gemini-3.5-flash-lite`.
+- **A passing result is only as good as the contract.** Tests are written from it. A lighter model
+  can write a rule narrower than you meant, so read the rules Orbit says it chose.
+- The Claude, OpenAI and OpenRouter adapters are **not tested live yet**.
 - No screen and no deployment. Visitors have separate memory in the code but no way in yet.
 
 ## Run it
@@ -35,16 +45,24 @@ You need Python 3.12 or newer, [uv](https://docs.astral.sh/uv/) and
     uv run orbit serve                       # engine, lab, brain and memory; Ctrl+C stops it
     uv run orbit ask "Split a dinner bill."  # in a second terminal
 
-`orbit serve` makes an owner key in `.orbit-keys.json` and listens on 127.0.0.1:8377 only. If
+Your keys, database and logs are kept outside the project: in `%LOCALAPPDATA%\Orbit` on Windows,
+`~/.local/share/orbit` elsewhere, or wherever `ORBIT_HOME` says. Older files found in the project are
+moved there on first run.
+
+`orbit serve` makes an owner key in `.orbit-keys.json` there and listens on 127.0.0.1:8377 only. If
 Pinecone cannot be reached, jobs still run and the screen says memory is off.
 `orbit serve --local-memory` is for tests: plain word matching, forgotten on exit, and it says so.
 
+    uv run orbit settings                                   # the team
+    uv run orbit settings builder --count 3 --effort high
+    uv run orbit settings --always-all on --daily-usd 5
+
 ## Connectors
 
-Gemini and Pinecone are Fly connectors, so their keys stay with Fly. They answer only from inside a
+The model company and Pinecone are Fly connectors, so their keys stay with Fly. They answer only from inside a
 Sprite. On a Sprite, Orbit calls them directly. Anywhere else it uses one Sprite named `orbit-dev`,
 which runs `orbit/bridge/forwarder.py`: it listens on that Sprite's localhost only and passes on
-only the Gemini and Pinecone connectors. Orbit reaches it with `fly sprites proxy`. The Sprite must
+only the model and Pinecone connectors. Orbit reaches it with `fly sprites proxy`. The Sprite must
 keep its private address, and Orbit refuses to start the bridge if it has a public one.
 
 Set it up once. The connectors' access policy must admit the name `orbit-dev`.
@@ -53,7 +71,7 @@ Set it up once. The connectors' access policy must admit the name `orbit-dev`.
     fly tokens create sprites --org YOUR-ORG --name orbit-dev --expiry 720h \
         --sprite 'orbit-dev=read,exec,fs,start,services,create,proxy'
 
-Put the second token in `.env` as `ORBIT_DEV_TOKEN=...`, and the lab's token (below) as
+Put the second token in `.env` in the data folder as `ORBIT_DEV_TOKEN=...`, and the lab's token (below) as
 `SPRITES_TOKEN=...`.
 
 While Orbit runs, other programs on the same computer can use the local proxy port, and so the two
@@ -61,12 +79,28 @@ connectors.
 
 ## The brain
 
-Orbit and Builder use `gemini-3.8-flash`; Scout and Breaker use `gemini-3.5-flash-lite`. Each role
-has a model and an effort, saved in SQLite: Quick, Careful or Deep set the thinking level to low,
-medium or high and the most tries to 1, 3 or 5. A model that is busy or does not answer is swapped
-for the lighter one, and the events say so. An answer in the wrong shape is asked for once more.
+Orbit and the Builders use `gemini-3.8-flash`; Scouts and Breakers use `gemini-3.5-flash-lite`. Each
+role has a count, a model, an effort (the model's own thinking levels, such as low, medium or high)
+and a number of tries, 3 by default. A busy model is replaced by the next: `gemini-3.8-flash`, then
+`gemini-3.6-flash`, then `gemini-3.5-flash-lite`, and it is left alone for a while. A used-up daily
+quota is not waited for. Per-model limits are in `orbit.toml`.
 
-The connector passes on Gemini's `generateContent` but not its Interactions API.
+The daily limit counts tokens at list price. Search fees are not counted.
+
+### Other companies (not tested live yet)
+
+Connect one company in your own Fly account; Orbit needs no other. It takes the first of `gemini`,
+`anthropic`, `openrouter`, `openai` that is connected, or the one `brain_company` names in
+`orbit.toml`. Fly's connector list can leave some connections out, and a Custom API connection has a
+name of its own. For those, set both:
+
+    brain_company = "openai"
+    brain_connector = "custom_api/CONNECTION-ID"
+
+The connector must pass on the paths after the company's host: `/v1/messages` for Claude,
+`/v1/responses` for OpenAI, `/v1/chat/completions` for OpenRouter (host path `/api`). The adapters
+were written from each company's documentation and tested with made-up replies only. Web search and
+refusal handling are the parts most likely to need a fix on first real use.
 
 ## Memory
 
@@ -112,7 +146,7 @@ Spares are removed after 10 idle minutes.
     uv run pytest                  # fake models, no internet
     uv run ruff check . && uv run ruff format --check . && uv run pyright
     uv run pytest -m live          # real Fly, Gemini and Pinecone; costs money
-    uv run python -m scripts.brain_proof   # two jobs with a restart between them
+    uv run python -m scripts.swarm_proof A # one proof job on a fresh start: A, B or D
 
 The lab needs a token limited to names that start with `lab2-orbit-`:
 
@@ -135,7 +169,8 @@ Every request needs the header `Authorization: Bearer <owner key>`.
 | `GET /jobs/{id}` | One job with its tasks and findings |
 | `POST /jobs/{id}/answer` with `{"answer": "...", "task_id": "..."}` | Answer a question. `task_id` is only needed when several are open |
 | `POST /jobs/{id}/approve`, `/reject`, `/stop` | `changed` is false if there was nothing to do |
-| `GET /settings`, `PUT /settings/{who}` | Read and change each role's model and effort |
+| `GET /settings`, `PUT /settings/{who}` | Read and change each role's count, model, effort and tries |
+| `GET /options`, `PUT /options` | Use the whole team always, and the daily limit |
 | `GET /models` | Models, and whether each can be used |
 | `GET /memory/search?q=`, `GET /memory/{kind}` | Search and list memory |
 | `PUT` or `DELETE /memory/{kind}/{id}` | Correct or forget a memory |
@@ -146,10 +181,10 @@ Every request needs the header `Authorization: Bearer <owner key>`.
 | State | May move to |
 | --- | --- |
 | queued | planning, failed, stopped |
-| planning | working, checking, failed, stopped |
+| planning | working, checking, question, failed, stopped |
 | working | checking, question, failed, stopped |
-| checking | working, waiting_for_you, done, failed, stopped |
-| question | working, failed, stopped |
+| checking | working, question, waiting_for_you, done, failed, stopped |
+| question | planning, working, checking, failed, stopped |
 | waiting_for_you | done, stopped |
 | done, failed, stopped | nothing |
 

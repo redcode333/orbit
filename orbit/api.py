@@ -134,7 +134,7 @@ def _brain_routes(app: FastAPI, brain: Brain) -> None:
         old = brain.settings(who)
         model = new.model or old.model
         usable = {m.name: m for m in await brain.models() if m.usable}
-        if new.model and model not in usable:
+        if new.model and (model not in usable or not brain.provider.catalog.find(model)):
             raise HTTPException(409, "that model cannot be used right now")
         levels = usable[model].levels if model in usable else ()
         effort = new.effort or brain.provider.catalog.level(model, old.effort)

@@ -184,7 +184,8 @@ class Brain:
 
     def settings(self, who: Who) -> RoleSettings:
         row = self.store.db.one("select model, effort, tries from team where role=?", who)
-        if row is None:
+        # A model saved while another company was connected means nothing to this one.
+        if row is None or self.provider.catalog.find(row["model"]) is None:
             model = self.provider.catalog.defaults[who]
             effort = self.provider.catalog.level(model, EFFORT)
             return RoleSettings(model=model, effort=effort, tries=TRIES, count=self.count(who))

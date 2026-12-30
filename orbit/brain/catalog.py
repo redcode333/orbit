@@ -5,7 +5,7 @@ from datetime import date
 from orbit.models import Frozen
 
 # From lightest to hardest thinking.
-LEVELS = ("minimal", "low", "medium", "high", "xhigh")
+LEVELS = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
 
 
 class Price(Frozen):

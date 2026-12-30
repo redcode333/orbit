@@ -15,7 +15,7 @@ import uvicorn
 from orbit.api import create_app
 from orbit.board import Board
 from orbit.brain.brain import Brain
-from orbit.brain.gemini import Gemini
+from orbit.brain.companies import COMPANIES, choose
 from orbit.bridge.connect import gateway, listed
 from orbit.config import Limits, load_limits
 from orbit.engine import Engine
@@ -87,11 +87,14 @@ async def running(
     database = data / "orbit.db"
     owner = owner_id(database)
     env = data / ".env"
-    async with httpx.AsyncClient() as http, gateway(env, http) as base:
+    async with httpx.AsyncClient() as http, gateway(env, http, limits.brain_connector) as base:
         found = await listed(http, base)
-        if "gemini" not in found:
-            raise StartError("no Gemini connector admits this Sprite, so there is no brain")
-        brain = Brain(Gemini(found["gemini"], http), limits)
+        try:
+            company, address = choose(found, base, limits.brain_company, limits.brain_connector)
+        except ValueError as error:
+            raise StartError(str(error)) from None
+        say(f"brain: {company}")
+        brain = Brain(COMPANIES[company][1](address, http), limits)
         memory = Memory(await _backend(found, http, local_memory, say), owner)
         lab = fly_lab(env, limits, owner)
         say("lab: checking the golden Sprite and forking spares")

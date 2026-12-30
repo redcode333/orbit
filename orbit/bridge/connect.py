@@ -44,19 +44,19 @@ async def on_a_sprite(http: httpx.AsyncClient) -> bool:
 
 
 @asynccontextmanager
-async def gateway(env_file: Path, http: httpx.AsyncClient) -> AsyncGenerator[str]:
+async def gateway(env_file: Path, http: httpx.AsyncClient, extra: str = "") -> AsyncGenerator[str]:
     """The base address of the connector gateway, for as long as the block runs."""
     if await on_a_sprite(http):
         yield GATEWAY
         return
     token = read_setting(env_file, TOKEN)
-    await _set_up(token)
+    await _set_up(token, extra)
     async with _proxy(token) as base:
         await _ready(http, base)
         yield base
 
 
-async def _set_up(token: str) -> None:
+async def _set_up(token: str, extra: str) -> None:
     """Put today's forwarder in orbit-dev and keep it running there."""
     code = (Path(__file__).parent / "forwarder.py").read_bytes().replace(b"\r\n", b"\n")
     cloud = FlyClient(token, DEV)
@@ -67,7 +67,13 @@ async def _set_up(token: str) -> None:
             raise BridgeError(f"{DEV} has a public address. Make it private before going on.")
         await cloud.write(DEV, f"{FOLDER}/forwarder.py", code)
         process = {
-            "argv": ["/usr/bin/python3", f"{FOLDER}/forwarder.py", str(PORT)],
+            # Fly refuses an empty argument.
+            "argv": [
+                "/usr/bin/python3",
+                f"{FOLDER}/forwarder.py",
+                str(PORT),
+                *filter(None, [extra]),
+            ],
             # A changed program changes the definition, which restarts the service.
             "env": {"FORWARDER": hashlib.sha256(code).hexdigest()[:12]},
         }

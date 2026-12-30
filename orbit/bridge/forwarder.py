@@ -1,4 +1,4 @@
-"""Runs inside orbit-dev. Passes Gemini and Pinecone calls to Fly's gateway, and nothing else.
+"""Runs inside orbit-dev. Passes model and Pinecone calls to Fly's gateway, and nothing else.
 
 It listens on localhost, so the only way in is the Sprites port proxy, which needs a token.
 Standard library only, because it runs on the Sprite's own Python.
@@ -13,9 +13,16 @@ from typing import Any
 from urllib.parse import unquote
 
 GATEWAY = "http://sprite.internal/v1/gateway"
-ALLOWED = ("gemini", "pinecone")
+ALLOWED = ("gemini", "anthropic", "openrouter", "openai", "pinecone")
 # Everything else, an Authorization header included, is dropped.
-PASSED = ("content-type", "accept", "x-pinecone-api-version", "api-revision")
+PASSED = (
+    "content-type",
+    "accept",
+    "x-pinecone-api-version",
+    "api-revision",
+    "anthropic-version",
+    "anthropic-beta",
+)
 MOST = 25_000_000
 
 
@@ -27,6 +34,8 @@ def connections(gateway: str) -> list[dict[str, Any]]:
 
 class Forwarder(BaseHTTPRequestHandler):
     gateway = GATEWAY
+    # A connection the owner named that the gateway's list leaves out.
+    extra = ""
     # Keeps the connection, so that the port proxy opens one relay and not one per call.
     protocol_version = "HTTP/1.1"
 
@@ -75,7 +84,11 @@ class Forwarder(BaseHTTPRequestHandler):
         if any(part in (".", "..") for part in unquote(path).replace("\\", "/").split("/")):
             return False
         parts = path.split("/")
-        if len(parts) < 4 or parts[1] not in ALLOWED:
+        if len(parts) < 4:
+            return False
+        if self.extra and f"{parts[1]}/{parts[2]}" == self.extra:
+            return True
+        if parts[1] not in ALLOWED:
             return False
         ids = {(c["provider"], c["id"]) for c in connections(self.gateway)}
         return (parts[1], parts[2]) in ids
@@ -102,10 +115,10 @@ class Forwarder(BaseHTTPRequestHandler):
         pass
 
 
-def serve(port: int, gateway: str = GATEWAY) -> ThreadingHTTPServer:
-    handler = type("Bound", (Forwarder,), {"gateway": gateway})
+def serve(port: int, gateway: str = GATEWAY, extra: str = "") -> ThreadingHTTPServer:
+    handler = type("Bound", (Forwarder,), {"gateway": gateway, "extra": extra})
     return ThreadingHTTPServer(("127.0.0.1", port), handler)
 
 
 if __name__ == "__main__":
-    serve(int(sys.argv[1])).serve_forever()
+    serve(int(sys.argv[1]), extra="".join(sys.argv[2:])).serve_forever()

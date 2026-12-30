@@ -9,10 +9,11 @@ from pathlib import Path
 import httpx
 
 from orbit.app import PORT, owner_key, serve
-from orbit.brain.gemini import CATALOG, Gemini
+from orbit.brain.companies import COMPANIES, choose
 from orbit.brain.provider import ProviderError
 from orbit.bridge.connect import gateway, listed
 from orbit.client import ask
+from orbit.config import Limits, load_limits
 from orbit.memory.pinecone import Pinecone
 from orbit.memory.record import MemoryDown
 from orbit.paths import data_dir, move_data
@@ -54,32 +55,42 @@ async def settings(url: str, key: str, args: argparse.Namespace) -> None:
         say(f"daily limit: ${options['daily_usd']:g}")
 
 
-async def connectors(data: Path) -> bool:
-    """Show which connectors answer. True if both of ours work."""
-    async with httpx.AsyncClient() as http, gateway(data / ".env", http) as base:
+async def connectors(data: Path, limits: Limits) -> bool:
+    """Show which connectors answer. True if a model company and Pinecone both work."""
+    async with (
+        httpx.AsyncClient() as http,
+        gateway(data / ".env", http, limits.brain_connector) as base,
+    ):
         found = await listed(http, base)
         fine = True
-        for name in ("gemini", "pinecone"):
-            if name not in found:
-                say(f"{name:<9} not connected to this Sprite")
+        try:
+            name, address = choose(found, base, limits.brain_company, limits.brain_connector)
+            catalog, adapter = COMPANIES[name]
+            offered = await adapter(address, http).models()
+            wanted = [model.name for model in catalog.models]
+            if missing := [model for model in wanted if model not in offered]:
+                say(f"{name:<10} connected, but missing {', '.join(missing)}")
                 fine = False
-                continue
-            try:
-                if name == "gemini":
-                    offered = await Gemini(found[name], http).models()
-                    wanted = [model.name for model in CATALOG.models]
-                    missing = [model for model in wanted if model not in offered]
-                    note = f"missing {', '.join(missing)}" if missing else ", ".join(wanted)
-                    fine = fine and not missing
-                else:
-                    pinecone = Pinecone(found[name], http)
-                    await pinecone.ensure_index()
-                    note = f"index {pinecone.index}, Documents API"
-                say(f"{name:<9} working: {note}")
-            except (ProviderError, MemoryDown) as error:
-                say(f"{name:<9} connected but not working: {error}")
-                fine = False
+            else:
+                say(f"{name:<10} working: {', '.join(wanted)}")
+        except (ValueError, ProviderError) as error:
+            say(f"brain      not working: {error}")
+            fine = False
+        try:
+            if "pinecone" not in found:
+                raise MemoryDown("not connected to this Sprite")
+            pinecone = Pinecone(found["pinecone"], http)
+            await pinecone.ensure_index()
+            say(f"pinecone   working: index {pinecone.index}, Documents API")
+        except MemoryDown as error:
+            say(f"pinecone   not working: {error}")
+            fine = False
         return fine
+
+
+def _limits(folder: Path) -> Limits:
+    file = folder / "orbit.toml"
+    return load_limits(file) if file.is_file() else Limits()
 
 
 def main() -> None:
@@ -119,7 +130,7 @@ def main() -> None:
         elif args.command == "settings":
             url = f"http://127.0.0.1:{args.port}"
             asyncio.run(settings(url, owner_key(data), args))
-        elif not asyncio.run(connectors(data)):
+        elif not asyncio.run(connectors(data, _limits(folder))):
             raise SystemExit(1)
     except httpx.ConnectError:
         raise SystemExit("could not connect. Is `orbit serve` running?") from None

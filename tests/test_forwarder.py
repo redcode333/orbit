@@ -105,3 +105,17 @@ async def test_everything_else_is_refused(forwarder: str, path: str) -> None:
 async def test_the_list_shows_only_what_is_passed_on(forwarder: str) -> None:
     listed = (await call("GET", f"{forwarder}/list")).json()
     assert [c["provider"] for c in listed["connections"]] == ["gemini", "pinecone"]
+
+
+async def test_one_named_connection_can_be_let_through_and_no_other() -> None:
+    gateway = ThreadingHTTPServer(("127.0.0.1", 0), Gateway)
+    server = serve(0, running(gateway) + "/v1/gateway", extra="custom_api/c1")
+    url = running(server)
+    try:
+        assert (await call("GET", f"{url}/custom_api/c1/v1/models")).status_code == 200
+        assert (await call("GET", f"{url}/custom_api/c2/v1/models")).status_code == 403
+        assert (await call("GET", f"{url}/custom_api/c1/%2e%2e/box")).status_code == 403
+    finally:
+        for each in (server, gateway):
+            each.shutdown()
+            each.server_close()

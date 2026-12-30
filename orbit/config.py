@@ -29,6 +29,10 @@ class Limits(BaseModel):
     # Model calls pause for the day once they have cost this much at list price.
     daily_usd: float = Field(default=2.0, ge=0)
     job_token_limit: int = Field(default=200_000, ge=1)
+    # Which company to think with: gemini, anthropic, openrouter or openai. Empty takes what is
+    # connected. The connector is "provider/connection_id", for one the gateway does not list.
+    brain_company: str = ""
+    brain_connector: str = ""
     models: dict[str, ModelLimits] = Field(default_factory=dict[str, ModelLimits])
 
 
