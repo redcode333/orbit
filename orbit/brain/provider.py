@@ -11,11 +11,6 @@ class Image(Frozen):
     data: bytes
 
 
-class Source(Frozen):
-    url: str
-    title: str = ""
-
-
 class Ask(Frozen):
     model: str
     system: str
@@ -24,12 +19,10 @@ class Ask(Frozen):
     images: tuple[Image, ...] = ()
     # A JSON schema the answer has to follow.
     schema_: dict[str, Any] | None = None
-    search: bool = False
 
 
 class Raw(Frozen):
     text: str
-    sources: tuple[Source, ...] = ()
     input_tokens: int = 0
     output_tokens: int = 0
 

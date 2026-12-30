@@ -74,21 +74,6 @@ async def test_claude_sends_effort_and_schema_and_reads_the_answer() -> None:
     assert body["fallbacks"] == "default" and "thinking" not in body
 
 
-async def test_claude_search_keeps_the_links() -> None:
-    result = {
-        "type": "web_search_result",
-        "url": "https://example.org/a",
-        "title": "A",
-        "encrypted_content": "x",
-    }
-    block = {"type": "web_search_tool_result", "tool_use_id": "s1", "content": [result]}
-    provider, seen = claude(lambda: (200, message(block, {"type": "text", "text": "four"})))
-    raw = await provider.send(ask("claude-haiku-5-5", search=True))
-    assert [s.url for s in raw.sources] == ["https://example.org/a"]
-    body = seen[0]["body"]
-    assert body["tools"][0]["type"] == "web_search_20250305" and "fallbacks" not in body
-
-
 async def test_claude_busy_and_refused_are_told_apart() -> None:
     error = {"type": "error", "error": {"type": "overloaded_error", "message": "busy"}}
     provider, seen = claude(lambda: (529, error))
@@ -100,7 +85,7 @@ async def test_claude_busy_and_refused_are_told_apart() -> None:
         await provider.send(ask("claude-opus-5-6"))
 
 
-async def test_openai_reads_text_links_and_tokens() -> None:
+async def test_openai_reads_text_and_tokens() -> None:
     link = {"type": "url_citation", "url": "https://example.org/b", "title": "B"}
     part = {"type": "output_text", "text": "four", "annotations": [link]}
     reply = {
@@ -109,24 +94,20 @@ async def test_openai_reads_text_links_and_tokens() -> None:
         "usage": {"input_tokens": 9, "output_tokens": 3},
     }
     provider, seen = plain(OpenAI, (200, reply))
-    raw = await provider.send(ask("gpt-6.2-sol", search=True, schema_=Shape.model_json_schema()))
-    assert (raw.text, raw.input_tokens, raw.sources[0].url) == ("four", 9, link["url"])
+    raw = await provider.send(ask("gpt-6.2-sol", schema_=Shape.model_json_schema()))
+    assert (raw.text, raw.input_tokens) == ("four", 9)
     body = seen[0]["body"]
     assert seen[0]["path"] == "/x/1/v1/responses" and body["reasoning"] == {"effort": "low"}
-    assert body["text"]["format"]["type"] == "json_schema" and body["tools"]
+    assert body["text"]["format"]["type"] == "json_schema" and "tools" not in body
 
 
-async def test_openrouter_reads_text_links_and_tokens() -> None:
+async def test_openrouter_reads_text_and_tokens() -> None:
     link = {"type": "url_citation", "url_citation": {"url": "https://example.org/c"}}
     choice = {"finish_reason": "stop", "message": {"content": "four", "annotations": [link]}}
     reply = {"choices": [choice], "usage": {"prompt_tokens": 8, "completion_tokens": 2}}
     provider, seen = plain(OpenRouter, (200, reply))
-    raw = await provider.send(ask("openai/gpt-6.2-sol", search=True))
-    assert (raw.text, raw.output_tokens, raw.sources[0].url) == (
-        "four",
-        2,
-        "https://example.org/c",
-    )
+    raw = await provider.send(ask("openai/gpt-6.2-sol"))
+    assert (raw.text, raw.output_tokens) == ("four", 2)
     assert seen[0]["body"]["messages"][0] == {"role": "system", "content": "be brief"}
 
 

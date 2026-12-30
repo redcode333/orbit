@@ -14,6 +14,13 @@ the swarm.
 - **A team.** Orbit plus 1 Scout, 1 Builder and 1 Breaker by default. You can raise each to 6; they
   work at once, each in a Sprite of its own. A small job uses fewer and says so. Jobs wait for a
   free Sprite. Comparing programs, or building separate parts, needs 2 or more Builders.
+- **Your words.** The rules use the words of your request at their full width: "meat" means any
+  meat, not only the dish you named. If a word is unclear, Orbit asks.
+- **The answer.** When the best program passes, it is run in a sealed copy on the numbers in your
+  request and the result is shown in plain words. A request without numbers gets no answer.
+- **Web search** uses [Tavily](https://docs.tavily.com/documentation/keyless) without a key or an
+  account. The Scout's question is sent to Tavily; it takes no Sprite. Keyless use is rate-limited
+  by IP address; when refused, Orbit goes on without looking anything up and says so.
 - **Tests as data.** The Breaker returns cases: input, expected answer and rule number. Plain code
   runs them. Orbit drops a failing case that no rule supports. Real faults go back to the Builders
   with the exact case, for up to 3 rounds.
@@ -27,8 +34,6 @@ the swarm.
 
 ## What does not work yet
 
-- **Web search.** On the free Gemini tier used here the search quota is zero, so Scouts fail and the
-  job goes on without them, and says that nothing was looked up.
 - **The free tier is small:** 20 requests a day each for `gemini-3.8-flash` and `gemini-3.6-flash`.
   Live runs mostly used `gemini-3.5-flash-lite`.
 - **A passing result is only as good as the contract.** Tests are written from it. A lighter model
@@ -101,8 +106,8 @@ name of its own. For those, set both:
 
 The connector must pass on the paths after the company's host: `/v1/messages` for Claude,
 `/v1/responses` for OpenAI, `/v1/chat/completions` for OpenRouter (host path `/api`). The adapters
-were written from each company's documentation and tested with made-up replies only. Web search and
-refusal handling are the parts most likely to need a fix on first real use.
+were written from each company's documentation and tested with made-up replies only. Refusal handling
+is the part most likely to need a fix on first real use.
 
 ## Memory
 

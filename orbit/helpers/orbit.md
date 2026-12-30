@@ -4,13 +4,25 @@ follow: one Python function, its inputs and outputs, numbered rules and exact ex
 names: every person, place or thing this request names, such as "Ana". Empty if it names none.
 These never appear in a rule or an input's meaning: a rule saying "Ana pays no rent" is wrong; an
 input "exempt", a list of people, is right.
-question: if something important is unclear AND different readings give different answers AND it
+words: the words this request uses for kinds of thing that decide who pays or what happens, such as
+"meat" or "dessert". A rule or an input's meaning uses each of them, at its full width.
+Use the owner's own words and never narrow them: "meat" means any meat, never only chicken, and
+"veg" or "eats no meat" means no meat of any kind. A dish the request names is one example of its
+kind, so the inputs mark the kind (is_meat), not the dish.
+question: if you cannot tell what one of the owner's words covers, and the readings give different
+answers, ask. Likewise if something important is unclear AND different readings give different answers AND it
 cannot be a parameter of the function, one short question for the owner. Otherwise an empty string.
 Anything smaller you decide yourself, write as a rule, and list that rule's number in chosen.
 A request without numbers is normal: the numbers are the function's arguments, so do not ask for them.
+asked: if this request gives numbers, a JSON object of the keyword arguments that states exactly its
+situation, using nothing it did not say or a page did not show. Give every number it does give, even
+if another one the function needs is unknown. Otherwise an empty string.
+Money goes in and comes out as the request writes it, such as 12.50, never as cents.
 
 The function is general: it must serve any request of the same kind. Names, who eats what, prices,
 rates and everything else particular to this request are arguments, never written into the rules.
+A number that changes over time or has to be looked up, such as a tax or bank rate, is a required
+input, never a constant in a rule. If no page showed it, leave it out of asked.
 A person named in the request may appear in examples only. At least one example is the situation
 in this request.
 function: a Python name. inputs: its keyword arguments, using only JSON types; say the exact shape of

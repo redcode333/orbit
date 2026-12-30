@@ -10,7 +10,7 @@ from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
-from orbit.brain.provider import Ask, Image, Provider, ProviderError, Raw, Source, TooBusy
+from orbit.brain.provider import Ask, Image, Provider, ProviderError, Raw, TooBusy
 from orbit.brain.settings import COUNTS, EFFORT, TRIES, RoleSettings, Who
 from orbit.config import Limits, ModelLimits
 from orbit.db import now
@@ -69,7 +69,6 @@ class ModelInfo(Frozen):
 class Reply[T](Frozen):
     value: T
     model: str
-    sources: tuple[Source, ...] = ()
 
 
 class _Line:
@@ -112,7 +111,7 @@ class Model:
         schema = shape.model_json_schema()
         asked = prompt
         for attempt in (1, 2):
-            raw, model = await self._brain.send(self, system, asked, images, schema, False)
+            raw, model = await self._brain.send(self, system, asked, images, schema)
             try:
                 value = shape.model_validate_json(raw.text)
             except ValidationError as error:
@@ -123,13 +122,8 @@ class Model:
                     "Answer again with JSON that fits the schema."
                 )
                 continue
-            return Reply[T](value=value, model=model, sources=raw.sources)
+            return Reply[T](value=value, model=model)
         raise AssertionError("unreachable")
-
-    async def search(self, prompt: str, *, system: str = "") -> Reply[str]:
-        """Text found by searching the web, with the links it came from."""
-        raw, model = await self._brain.send(self, system, prompt, (), None, True)
-        return Reply[str](value=raw.text, model=model, sources=raw.sources)
 
 
 class Brain:
@@ -143,7 +137,7 @@ class Brain:
         self.limits = limits
         self._sleep = sleep
         self._lines: dict[str, _Line] = {}
-        self._resting: dict[tuple[str, bool], float] = {}
+        self._resting: dict[str, float] = {}
         self._store: Store | None = None
 
     def attach(self, store: Store) -> None:
@@ -257,16 +251,14 @@ class Brain:
         prompt: str,
         images: tuple[Image, ...],
         schema: dict[str, Any] | None,
-        search: bool,
     ) -> tuple[Raw, str]:
         settings = self.settings(caller.who)
         catalog = self.provider.catalog
         first = settings.model
         choices = catalog.chain(first)
-        # A model that just failed is skipped, unless there is nothing else. Searching has a
-        # quota of its own, so it rests apart from asking.
+        # A model that just failed is skipped, unless there is nothing else.
         now_ = time.monotonic()
-        awake = [c for c in choices if self._resting.get((c, search), 0) <= now_]
+        awake = [c for c in choices if self._resting.get(c, 0) <= now_]
         choices = tuple(awake) or choices[-1:]
         last = ""
         for model in choices:
@@ -277,7 +269,6 @@ class Brain:
                 thinking=catalog.level(model, settings.effort),
                 images=images,
                 schema_=schema,
-                search=search,
             )
             switched = first if model != first else None
             if switched:
@@ -296,7 +287,7 @@ class Brain:
                     hung = busy.slow and model != choices[-1]
                     if attempt + 1 == most or hung or spent:
                         rest = busy.wait if spent and busy.wait else REST_SECONDS
-                        self._resting[(model, search)] = time.monotonic() + rest
+                        self._resting[model] = time.monotonic() + rest
                         break
                     wait = busy.wait or 2.0 ** (attempt + 1)
                     wait = min(wait, MOST_WAIT) * (1 + random.random() / 4)

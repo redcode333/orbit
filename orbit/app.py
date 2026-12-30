@@ -34,6 +34,7 @@ from orbit.memory.pinecone import Pinecone
 from orbit.memory.record import Backend, MemoryDown
 from orbit.models import Role
 from orbit.paths import data_dir, move_data
+from orbit.search import Tavily
 
 PORT = 8377
 KEYS = ".orbit-keys.json"
@@ -105,7 +106,7 @@ async def running(
                 database,
                 Swarm(brain, memory, keep=data / "jobs"),
                 {
-                    Role.SCOUT: Scout(brain, board),
+                    Role.SCOUT: Scout(Tavily(http)),
                     Role.BUILDER: Builder(brain, board),
                     Role.BREAKER: Breaker(brain, board),
                     Role.JUDGE: Judge(brain, board),

@@ -10,7 +10,7 @@ from typing import Any
 import httpx
 
 from orbit.brain.catalog import Catalog, Model, Price
-from orbit.brain.provider import Ask, ProviderError, Raw, Source
+from orbit.brain.provider import Ask, ProviderError, Raw
 from orbit.brain.web import call
 
 _LEVELS = ("low", "medium", "high", "xhigh", "max")
@@ -73,8 +73,6 @@ class OpenAI:
                     "strict": False,
                 }
             }
-        if ask.search:
-            body["tools"] = [{"type": "web_search"}]
         url = f"{self.base}/v1/responses"
         found = await call(self._http, "OpenAI", "POST", url, json=body)
         parts = [
@@ -89,16 +87,9 @@ class OpenAI:
         if status != "completed" or not text:
             why = found.get("incomplete_details") or status
             raise ProviderError(f"{ask.model} gave no answer: {why}")
-        links = {
-            note["url"]: Source(url=note["url"], title=note.get("title", ""))
-            for part in parts
-            for note in part.get("annotations", [])
-            if note.get("type") == "url_citation"
-        }
         usage = found.get("usage", {})
         return Raw(
             text=text,
-            sources=tuple(links.values()),
             input_tokens=usage.get("input_tokens", 0),
             output_tokens=usage.get("output_tokens", 0),
         )

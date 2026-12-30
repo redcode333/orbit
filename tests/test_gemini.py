@@ -70,13 +70,6 @@ async def test_the_request_and_the_answer() -> None:
     assert "tools" not in body and "authorization" not in seen[0].headers
     assert raw.text == '{"answer": 42}'
     assert (raw.input_tokens, raw.output_tokens) == (11, 42)
-    assert [(s.url, s.title) for s in raw.sources] == [("https://a.example/x", "A")]
-
-
-async def test_search_asks_for_the_search_tool() -> None:
-    provider, seen = gemini(httpx.Response(200, json=ANSWER))
-    await provider.send(ask(search=True))
-    assert json.loads(seen[0].content)["tools"] == [{"google_search": {}}]
 
 
 @pytest.mark.parametrize(

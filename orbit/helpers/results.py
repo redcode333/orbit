@@ -1,13 +1,12 @@
 """What one helper hands on: facts, a program, cases to try, or a ranking."""
 
-from orbit.brain.provider import Source
 from orbit.contract import Case
 from orbit.models import Frozen
 
 
 class Facts(Frozen):
     facts: str
-    sources: tuple[Source, ...]
+    links: str
 
 
 class Built(Frozen):
@@ -48,3 +47,5 @@ class Judged(Frozen):
     cases: tuple[Case, ...]
     checked: tuple[str, ...]
     dropped: int
+    # What the best program gave for the request's own numbers, as JSON.
+    answer: str = ""

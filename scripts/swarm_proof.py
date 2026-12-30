@@ -1,6 +1,6 @@
 """Run one proof job on a freshly started Orbit and report what happened.
 
-uv run python -m scripts.swarm_proof A      # or B, or D
+uv run python -m scripts.swarm_proof A      # or B, D, E or F
 """
 
 import asyncio
@@ -29,10 +29,14 @@ JOBS = {
     "A": "Split a dinner bill. Ravi is veg, so he doesn't pay for the chicken.",
     "B": "Four of us ate out. One eats no meat, one left before dessert, and there is a 10% "
     "tip. Who owes what?",
+    "E": "Split a dinner bill between Ravi, Ana and Bo. Ravi eats no meat. The chicken curry was "
+    "600, the lamb biryani 900, the naan 300 and there is no tip or tax.",
+    "F": "What is the Bank of England base rate today, and how much interest does 2000 pounds "
+    "earn in a year at that rate, without compounding?",
     "D": "What is the standard VAT rate in the UK today, and what does a 40 pound bill come to "
     "with it added?",
 }
-ALWAYS_ALL = {"A": True, "B": False, "D": False}
+ALWAYS_ALL = {"A": True, "B": False, "D": False, "E": False, "F": False}
 
 
 def start(log: Path) -> subprocess.Popen[bytes]:

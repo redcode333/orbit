@@ -10,7 +10,7 @@ from typing import Any, cast
 import httpx
 
 from orbit.brain.catalog import Catalog, Model, Price
-from orbit.brain.provider import Ask, ProviderError, Raw, Source, TooBusy
+from orbit.brain.provider import Ask, ProviderError, Raw, TooBusy
 
 # Overloaded or over a limit: worth asking again.
 BUSY = (429, 500, 502, 503, 504)
@@ -86,11 +86,9 @@ class Gemini:
         }
         if ask.system:
             body["systemInstruction"] = {"parts": [{"text": ask.system}]}
-        if ask.search:
-            body["tools"] = [{"google_search": {}}]
         path = f"/v1beta/models/{ask.model}:generateContent"
         limit = SECONDS.get(ask.thinking, 60)
-        found = await self._call("POST", path, limit, ask.search, json=body)
+        found = await self._call("POST", path, limit, json=body)
         candidates = cast("list[dict[str, Any]]", found.get("candidates") or [{}])
         candidate = candidates[0]
         text = "".join(
@@ -101,15 +99,9 @@ class Gemini:
         if not text:
             why = candidate.get("finishReason") or found.get("promptFeedback", {})
             raise ProviderError(f"{ask.model} gave no answer: {why}")
-        chunks = candidate.get("groundingMetadata", {}).get("groundingChunks", [])
         usage = found.get("usageMetadata", {})
         return Raw(
             text=text,
-            sources=tuple(
-                Source(url=chunk["web"]["uri"], title=chunk["web"].get("title", ""))
-                for chunk in chunks
-                if "web" in chunk
-            ),
             input_tokens=usage.get("promptTokenCount", 0),
             output_tokens=usage.get("candidatesTokenCount", 0) + usage.get("thoughtsTokenCount", 0),
         )
@@ -119,7 +111,6 @@ class Gemini:
         method: str,
         path: str,
         seconds: float = 30,
-        searching: bool = False,
         **request: Any,
     ) -> dict[str, Any]:
         try:
@@ -140,9 +131,7 @@ class Gemini:
             "dict[str, Any]", problem if isinstance(problem, dict) else {"message": problem}
         )
         message = f"Gemini said {response.status_code}: {str(detail.get('message', ''))[:300]}"
-        # A refused search with no time to wait is a quota this account does not have at all.
-        no_search = searching and response.status_code == 429 and _wait(response, detail) is None
-        if response.status_code in BUSY and not no_search:
+        if response.status_code in BUSY:
             slow = detail.get("code") == "operation_timeout"
             raise TooBusy(_wait(response, detail), message, slow=slow)
         raise ProviderError(message)

@@ -10,7 +10,7 @@ import httpx
 
 from orbit.brain import openai
 from orbit.brain.catalog import Catalog, Model
-from orbit.brain.provider import Ask, ProviderError, Raw, Source
+from orbit.brain.provider import Ask, ProviderError, Raw
 from orbit.brain.web import call
 
 
@@ -57,8 +57,6 @@ class OpenRouter:
         if ask.schema_:
             schema = {"name": "answer", "schema": ask.schema_, "strict": False}
             body["response_format"] = {"type": "json_schema", "json_schema": schema}
-        if ask.search:
-            body["tools"] = [{"type": "openrouter:web_search"}]
         url = f"{self.base}/v1/chat/completions"
         found = await call(self._http, "OpenRouter", "POST", url, json=body)
         choices = cast("list[dict[str, Any]]", found.get("choices") or [{}])
@@ -67,16 +65,9 @@ class OpenRouter:
         text = message.get("content")
         if not text or choice.get("finish_reason") not in ("stop", None):
             raise ProviderError(f"{ask.model} gave no answer: {choice.get('finish_reason')}")
-        cited = [
-            cast("dict[str, str]", note.get("url_citation", note))
-            for note in cast("list[dict[str, Any]]", message.get("annotations") or [])
-            if note.get("type") == "url_citation"
-        ]
-        links = {c["url"]: Source(url=c["url"], title=c.get("title", "")) for c in cited}
         usage = found.get("usage", {})
         return Raw(
             text=text,
-            sources=tuple(links.values()),
             input_tokens=usage.get("prompt_tokens", 0),
             output_tokens=usage.get("completion_tokens", 0),
         )

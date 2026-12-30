@@ -9,10 +9,10 @@ from typing import Any, cast
 
 import anthropic
 import httpx2
-from anthropic.types.beta import BetaContentBlock, BetaMessage
+from anthropic.types.beta import BetaMessage
 
 from orbit.brain.catalog import Catalog, Model, Price
-from orbit.brain.provider import Ask, ProviderError, Raw, Source, TooBusy
+from orbit.brain.provider import Ask, ProviderError, Raw, TooBusy
 from orbit.brain.web import BUSY, SECONDS
 
 _LEVELS = ("low", "medium", "high", "xhigh", "max")
@@ -36,10 +36,6 @@ CATALOG = Catalog(
 # These can decline a request, and the API can then pass it to another model by itself.
 CAN_PASS_ON = (OPUS, SONNET)
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
-# The basic search, which every model takes and whose results come back as they are.
-SEARCH = {"type": "web_search_20250305", "name": "web_search", "max_uses": 3}
-# A long search pauses and is sent back to be finished.
-MOST_PAUSES = 3
 
 
 class Claude:
@@ -81,29 +77,18 @@ class Claude:
         request: dict[str, Any] = {"model": ask.model, "max_tokens": 16000, "output_config": output}
         if ask.system:
             request["system"] = ask.system
-        if ask.search:
-            request["tools"] = [SEARCH]
         if ask.model in CAN_PASS_ON:
             request |= {"betas": [FALLBACK_BETA], "fallbacks": "default"}
         messages: list[dict[str, Any]] = [{"role": "user", "content": content}]
         reply = await self._create(ask.model, messages, request)
         blocks = list(reply.content)
-        used = [reply.usage.input_tokens, reply.usage.output_tokens]
-        for _ in range(MOST_PAUSES):
-            if reply.stop_reason != "pause_turn":
-                break
-            paused = {"role": "assistant", "content": blocks}
-            reply = await self._create(ask.model, [messages[0], paused], request)
-            blocks += reply.content
-            used = [used[0] + reply.usage.input_tokens, used[1] + reply.usage.output_tokens]
         text = "".join(block.text for block in blocks if block.type == "text")
         if reply.stop_reason != "end_turn" or not text:
             raise ProviderError(f"{ask.model} gave no answer: {reply.stop_reason}")
         return Raw(
             text=text,
-            sources=_sources(blocks),
-            input_tokens=used[0],
-            output_tokens=used[1],
+            input_tokens=reply.usage.input_tokens,
+            output_tokens=reply.usage.output_tokens,
         )
 
     async def _create(
@@ -117,17 +102,6 @@ class Claude:
             raise _sorted(error) from None
         except ValueError:
             raise ProviderError(f"{model} did not answer in the shape asked") from None
-
-
-def _sources(blocks: list[BetaContentBlock]) -> tuple[Source, ...]:
-    found: dict[str, Source] = {}
-    for block in blocks:
-        # A failed search holds one error object where the list of results would be.
-        if block.type != "web_search_tool_result" or not isinstance(block.content, list):
-            continue
-        for result in block.content:
-            found[result.url] = Source(url=result.url, title=result.title or "")
-    return tuple(found.values())
 
 
 def _sorted(error: anthropic.APIError) -> ProviderError:

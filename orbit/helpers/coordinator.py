@@ -7,6 +7,7 @@ import json
 import re
 from collections.abc import Sequence
 from pathlib import Path
+from typing import cast
 
 from pydantic import BaseModel
 
@@ -30,6 +31,8 @@ from orbit.models import (
     TaskSpec,
     TaskView,
 )
+from orbit.plain import answer as lines
+from orbit.plain import plain
 from orbit.states import TaskState
 from orbit.store import name_of
 from orbit.tools import Tool, find_tool
@@ -68,6 +71,10 @@ class Part(BaseModel):
 class Plan(BaseModel):
     # People, places and things named in this request alone. Listed first, then kept out of rules.
     names: list[str] = []
+    # The owner's own words for kinds of thing, such as "meat". The rules must use them.
+    words: list[str] = []
+    # The numbers in this request, as keyword arguments in JSON. Empty if it gives none.
+    asked: str = ""
     question: str
     needs_web: bool
     questions: list[str]
@@ -82,8 +89,32 @@ class Plan(BaseModel):
     approaches: list[str]
 
     def named_in_rules(self) -> list[str]:
-        text = " ".join([*self.rules, *(f.name + " " + f.meaning for f in self.inputs)])
+        text = self._said()
         return [n for n in self.names if n and re.search(rf"\b{re.escape(n)}\b", text, re.I)]
+
+    def words_lost(self) -> list[str]:
+        """Words of the owner's that no rule or input uses, so something else took their place."""
+        text = self._said().replace("_", " ")
+        kept = {w: rf"\b{re.escape(w.lower().removesuffix('s'))}" for w in self.words if w}
+        return [w for w, start in kept.items() if not re.search(start, text, re.I)]
+
+    def _said(self) -> str:
+        return " ".join([*self.rules, *(f.name + " " + f.meaning for f in self.inputs)])
+
+    def _asked(self) -> str:
+        """Only arguments the function takes are run."""
+        try:
+            given = json.loads(self.asked)
+        except ValueError:
+            return ""
+        names = {field.name for field in self.inputs}
+        if (
+            not isinstance(given, dict)
+            or not given
+            or not set(cast("dict[str, object]", given)) <= names
+        ):
+            return ""
+        return json.dumps(given)
 
     def contract(self) -> Contract:
         bare = Contract(
@@ -93,6 +124,7 @@ class Plan(BaseModel):
             # The contract numbers them itself.
             rules=tuple(NUMBERED.sub("", rule) for rule in self.rules),
             examples=(),
+            asked=self._asked(),
             chosen=tuple(n for n in self.chosen if 1 <= n <= len(self.rules)),
         )
         return bare.model_copy(update={"examples": usable(self.examples, bare)})
@@ -210,17 +242,42 @@ class Swarm:
             return Decision(next=Next.FAILED, summary=why)
         best = judged.ranked[0]
         contract = Contract.model_validate_json(_latest(job, Role.JUDGE)[0].brief.contract)
-        said = [f"{best.name} passed {best.passed} of {best.total} cases: {contract.signature()}."]
+        passed = best.passed == best.total and best.total > 0
+        said = [self._answered(contract, judged.answer)] if passed else []
+        said.append(
+            f"{best.name} passed {best.passed} of {best.total} cases: {contract.signature()}."
+        )
         if self.keep:
             said.append(f"The best programs are in {self._save(job.id, contract, judged)}")
         said += [f"I chose: {contract.rules[n - 1]}" for n in contract.chosen]
         searched = [t for t in job.tasks if t.helper == Role.SCOUT]
         if searched and not _results(job, Role.SCOUT):
-            said.append("No Scout could search the web, so nothing here was looked up.")
-        if best.passed == best.total and best.total:
+            # First, so that nobody takes a number from memory for one that was looked up.
+            said.insert(
+                0,
+                "I could not search the web, so any rate, price or law used here comes from the "
+                "model's memory and is not checked.",
+            )
+        if passed:
             return Decision(next=Next.DONE, summary="\n".join(said))
         said += [f"Still wrong: {f.case.given} gave {f.got}" for f in best.faults[:3]]
         return Decision(next=Next.FAILED, summary="\n".join(said))
+
+    def _answered(self, contract: Contract, answer: str) -> str:
+        if not contract.asked:
+            return "I found no numbers in your request, so I did not run the program on any."
+        given = plain(json.loads(contract.asked))
+        if not answer:
+            return f"I could not run the program on your numbers ({given})."
+        got = json.loads(answer)
+        if "raised" not in got:
+            return f"For your numbers:{lines(got['value'])}\n(I used {given}.)"
+        have = set(json.loads(contract.asked))
+        missing = [field.name for field in contract.inputs if field.name not in have]
+        if got["raised"] == "TypeError" and missing:
+            wanted = ", ".join(name.replace("_", " ") for name in missing)
+            return f"I could not work out your answer ({given}): I have no value for {wanted}."
+        return f"The program refused your numbers ({given}): {got['raised']}."
 
     # The rounds
 
@@ -402,7 +459,9 @@ class Swarm:
         if tool:
             parts.append(
                 "An earlier program passed this contract. If it fits, keep its function name and "
-                "inputs, so that it and its tests still work; make any new input optional. Change "
+                "inputs, so that it and its tests still work; make any new input optional. Money "
+                "is as the request writes it, never cents, so rename inputs such as price_cents. "
+                "Change "
                 "any rule that names a particular person or amount, and add rules and inputs for "
                 "what this job needs and it does not cover. It was written for another request: "
                 "where this job's words are broader than its rules or input names, rename and "
@@ -418,10 +477,21 @@ class Swarm:
         model = self.brain.model(job.id, Who.ORBIT)
         system = instructions("orbit")
         plan = (await model.ask("\n\n".join(parts), Plan, system=system)).value
+        wrong: list[str] = []
         if named := plan.named_in_rules():
-            parts.append(
-                f"Your rules named {', '.join(named)}. Those belong to this request only. Write "
-                "the contract again so that they are inputs, and name them only in examples."
+            wrong.append(
+                f"Your rules named {', '.join(named)}. Those belong to this request only. Make "
+                "them inputs, and name them only in examples."
             )
+        if lost := plan.words_lost():
+            quoted = ", ".join(f'"{word}"' for word in lost)
+            wrong.append(
+                f"No rule or input uses the owner's word {quoted}. You put something narrower or "
+                "different in its place. Use the owner's word at its full width."
+            )
+        if not plan.contract().asked and any(map(str.isdigit, job.request)):
+            wrong.append("The request gives numbers. Put every one it gives in asked.")
+        if wrong:
+            parts += [*wrong, "Write the contract again."]
             plan = (await model.ask("\n\n".join(parts), Plan, system=system)).value
         return plan

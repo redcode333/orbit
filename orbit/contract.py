@@ -49,6 +49,8 @@ class Contract(Frozen):
     examples: tuple[Case, ...]
     # Numbers of the rules Orbit chose itself, where the request did not say.
     chosen: tuple[int, ...] = ()
+    # The request's own numbers, as the function's arguments in JSON. Empty if it gave none.
+    asked: str = ""
 
     def signature(self) -> str:
         return f"{self.function}({', '.join(f.name for f in self.inputs)})"

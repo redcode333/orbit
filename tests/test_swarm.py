@@ -10,7 +10,7 @@ import pytest
 
 from orbit.board import Board
 from orbit.brain.brain import Brain
-from orbit.brain.provider import Ask, ProviderError, Raw, Source
+from orbit.brain.provider import Ask, Raw
 from orbit.brain.settings import Who
 from orbit.config import Limits
 from orbit.engine import Engine
@@ -24,6 +24,7 @@ from orbit.memory.local import LocalMemory
 from orbit.memory.memory import Memory
 from orbit.memory.record import Kind
 from orbit.models import JobView, Role
+from orbit.search import Page, SearchError
 from orbit.states import JobState
 
 from .fake_model import FakeProvider
@@ -85,7 +86,7 @@ class Script:
         self.fixed = GOOD
         self.cases = [case(12, 3, 4)]
         self.confirm: dict[str, float | None] = {}
-        self.search: Raw | Exception = ProviderError("quota")
+        self.search: tuple[Page, ...] | SearchError = SearchError("quota")
 
     def __call__(self, ask: Ask) -> str:
         system, prompt = ask.system, ask.prompt
@@ -124,14 +125,21 @@ class Model(FakeProvider):
         self.stuck = ""
 
     async def send(self, ask: Ask) -> Raw:
-        if ask.search:
-            self.asked.append(ask)
-            if isinstance(self.script.search, Exception):
-                raise self.script.search
-            return self.script.search
         if self.stuck and self.stuck in ask.prompt:
             await asyncio.sleep(3600)
         return await super().send(ask)
+
+
+class Finder:
+    def __init__(self, script: Script) -> None:
+        self.script = script
+        self.queries: list[str] = []
+
+    async def find(self, query: str) -> tuple[Page, ...]:
+        self.queries.append(query)
+        if isinstance(self.script.search, SearchError):
+            raise self.script.search
+        return self.script.search
 
 
 class World:
@@ -142,6 +150,7 @@ class World:
         models = {"gemini-3.8-flash": roomy, "gemini-3.5-flash-lite": roomy}
         self.brain = Brain(self.model, Limits.model_validate({"models": models}))
         self.lab = LocalLab()
+        self.finder = Finder(self.script)
         self.memory = Memory(LocalMemory(), "me")
         board = Board(self.brain, self.memory)
         limits = Limits(max_running_helpers=20, max_running_per_job=14, rounds_per_job=10)
@@ -149,7 +158,7 @@ class World:
             folder / "o.db",
             Swarm(self.brain, self.memory, keep=folder / "jobs"),
             {
-                Role.SCOUT: Scout(self.brain, board),
+                Role.SCOUT: Scout(self.finder),
                 Role.BUILDER: Builder(self.brain, board),
                 Role.BREAKER: Breaker(self.brain, board),
                 Role.JUDGE: Judge(self.brain, board),
@@ -221,12 +230,13 @@ async def test_scouts_get_different_questions_and_their_facts_reach_the_contract
 ) -> None:
     world.team()
     world.script.plan = plan(needs_web=True, builders=1)
-    world.script.search = Raw(text="VAT is 5%", sources=(Source(url="https://example.org"),))
+    world.script.search = (Page(title="Tax", url="https://example.org", content="VAT is 5%"),)
     job = await world.finish()
-    searched = sorted(a.prompt for a in world.model.asked if a.search)
-    assert searched == ["what about tips?", "what is usual?"]
+    assert sorted(world.finder.queries) == ["what about tips?", "what is usual?"]
     assert "VAT is 5%" in world.prompts("You are Orbit")[1]
     assert job.state == JobState.DONE
+    scouts = [c for c in world.told("copy_opened") if c["helper"] == Role.SCOUT]
+    assert world.told("copy_opened") and not scouts
 
 
 async def test_a_real_fault_goes_back_to_the_builders_and_is_tested_again(world: World) -> None:
@@ -355,7 +365,7 @@ async def test_it_says_when_nothing_could_be_looked_up(world: World) -> None:
     world.script.plan = plan(needs_web=True, builders=1)
     job = await world.finish()
     assert job.state == JobState.DONE
-    assert "No Scout could search" in (job.summary or "") and world.told("no_search")
+    assert "could not search the web" in (job.summary or "") and world.told("no_search")
 
 
 async def test_always_use_all_is_not_undone_by_splitting_into_parts(world: World) -> None:
@@ -416,3 +426,65 @@ async def test_one_builder_gets_its_fault_back_and_fixes_it(world: World) -> Non
     (fix,) = (p for p in world.prompts("You are Builder") if "gets wrong" in p)
     assert "should raise ValueError, but gave -3.0" in fix
     assert judged(job)["ranked"][0]["passed"] == 3
+
+
+async def test_the_answer_to_the_request_is_worked_out_in_a_sealed_copy(world: World) -> None:
+    world.script.plan = plan(asked='{"total": 90, "people": 4}', builders=1)
+    job = await world.finish("split a bill of 90 between 4")
+    assert job.state == JobState.DONE, job.why
+    summary = job.summary or ""
+    assert summary.startswith("For your numbers: 22.50\n(I used total 90, people 4.)")
+
+
+async def test_without_numbers_it_says_nothing_was_run(world: World) -> None:
+    job = await world.finish()
+    assert "found no numbers" in (job.summary or "") and "For your numbers" not in (
+        job.summary or ""
+    )
+
+
+async def test_numbers_the_program_refuses_are_reported(world: World) -> None:
+    world.script.plan = plan(asked='{"total": 5, "people": 0}', builders=1)
+    job = await world.finish()
+    assert "refused your numbers" in (job.summary or "")
+
+
+async def test_no_answer_is_given_by_a_program_that_failed(world: World) -> None:
+    world.script.plan = plan(asked='{"total": 90, "people": 4}', builders=1)
+    world.script.programs = [WEAK]
+    world.script.fixed = WEAK
+    world.script.cases = [case(-6, 2, None, 2)]
+    world.script.confirm = {'{"people": 2, "total": -6}': None}
+    job = await world.finish()
+    assert job.state == JobState.FAILED and "For your numbers" not in (job.why or "")
+
+
+async def test_a_request_about_meat_is_not_written_as_a_rule_about_chicken(world: World) -> None:
+    chicken = plan(words=["meat"], rules=["Vegetarians do not pay for chicken."], chosen=[])
+    meat = plan(words=["meat"], rules=["Whoever eats no meat pays for no meat dish."], chosen=[])
+    world.script.plans = [chicken, meat]
+    await world.finish("split dinner, one of us eats no meat")
+    asked = world.prompts("You are Orbit")
+    assert len(asked) == 2 and '"meat"' in asked[1]
+    assert "no meat dish" in world.told("contract")[0]["text"]
+
+
+async def test_a_number_the_request_lacks_is_named(world: World) -> None:
+    world.script.plan = plan(asked='{"total": 90}', builders=1)
+    job = await world.finish()
+    assert "I have no value for people" in (job.summary or "")
+    assert "TypeError" not in (job.summary or "")
+
+
+async def test_an_answer_without_the_search_it_needed_is_marked_unchecked(world: World) -> None:
+    world.script.plan = plan(needs_web=True, asked='{"total": 90, "people": 4}', builders=1)
+    job = await world.finish()
+    assert (job.summary or "").startswith("I could not search the web")
+    assert "not checked" in (job.summary or "").split("For your numbers")[0]
+
+
+async def test_numbers_left_out_of_the_plan_are_asked_for_again(world: World) -> None:
+    world.script.plans = [plan(builders=1), plan(asked='{"total": 90, "people": 4}', builders=1)]
+    job = await world.finish("split a bill of 90 between 4")
+    assert len(world.prompts("You are Orbit")) == 2
+    assert "For your numbers: 22.50" in (job.summary or "")

@@ -124,15 +124,27 @@ class Judge:
                 f"{place}. {scored.name} passed {scored.passed} of {scored.total} "
                 f"in {scored.seconds:.2f}s"
             )
+        answer = ""
+        best = ranked[0]
+        if contract.asked and best.total and best.passed == best.total:
+            answer = await self._answer(contract, best.program, tools)
         judged = Judged(
             ranked=tuple(ranked),
             cases=tuple(kept),
             checked=tuple(checked | {c.id for c in disputed if c.id not in refused}),
             dropped=len(refused),
+            answer=answer,
         )
-        best = ranked[0]
         evidence = f"{best.name} passed {best.passed} of {best.total} cases"
         return Done(result=judged.model_dump_json(), evidence=evidence)
+
+    async def _answer(self, contract: Contract, program: str, tools: Tools) -> str:
+        """Run the program that passed on the request's own numbers, in a copy of its own."""
+        asked = Case.make(given=json.loads(contract.asked), expected=None, error=False, rule=0)
+        await tools.progress("running the best program on your numbers")
+        async with tools.copy("answer") as copy:
+            ran = await run_cases(copy, program, contract.function, [asked])
+        return json.dumps(ran.results[0])
 
     async def _refused(self, job_id: str, contract: Contract, cases: list[Case]) -> set[str]:
         if not cases:

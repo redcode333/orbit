@@ -4,18 +4,26 @@ import asyncio
 import secrets
 import time
 from collections.abc import AsyncGenerator
+from pathlib import Path
 
 import httpx
 import pytest
 from pydantic import BaseModel
 
+from orbit.brain.brain import Brain
 from orbit.brain.gemini import FLASH, LITE, Gemini
 from orbit.brain.provider import Ask
 from orbit.bridge.connect import gateway, listed
+from orbit.config import load_limits
+from orbit.contract import Contract, Field
+from orbit.db import Database
+from orbit.helpers.coordinator import Swarm
 from orbit.memory.memory import Memory
 from orbit.memory.pinecone import Pinecone
 from orbit.memory.record import Kind, Record
 from orbit.paths import data_dir
+from orbit.store import Store
+from orbit.tools import Tool
 
 pytestmark = pytest.mark.live
 ENV = data_dir() / ".env"
@@ -91,3 +99,32 @@ async def test_saved_found_and_really_forgotten(
         assert await pinecone.every(space) == []
     finally:
         await pinecone.delete(space, [record.id])
+
+
+async def test_meat_is_any_meat_even_after_a_job_about_chicken(
+    connectors: tuple[httpx.AsyncClient, str, dict[str, str]], tmp_path: Path
+) -> None:
+    http, _, found = connectors
+    brain = Brain(Gemini(found["gemini"], http), load_limits(Path("orbit.toml")))
+    brain.attach(Store(Database(tmp_path / "o.db")))
+    swarm = Swarm(brain)
+    job_id = brain.store.create_job(
+        "Work out what each friend owes for our meal. One of us eats no meat, so they must not "
+        "be charged for the meat dishes."
+    )
+    earlier = Contract(
+        function="split_dinner_bill",
+        inputs=(
+            Field(name="items", type="list", meaning="each has name, price, boolean is_chicken"),
+            Field(name="vegetarians", type="list", meaning="diners who do not pay for chicken"),
+        ),
+        output="what each diner owes",
+        rules=("Vegetarians pay for no chicken item.",),
+        examples=(),
+    )
+    tool = Tool(contract=earlier, program="", cases=())
+    plan = await swarm._write_contract(  # pyright: ignore[reportPrivateUsage]
+        brain.store.job(job_id), (), tool
+    )
+    assert not plan.words_lost() and "meat" in " ".join(plan.words).lower()
+    assert "chicken" not in " ".join([*plan.rules, *(f.name for f in plan.inputs)]).lower()
