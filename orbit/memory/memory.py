@@ -3,6 +3,7 @@
 SQLite is the live board. This holds only what is worth knowing next time.
 """
 
+import asyncio
 import re
 from collections.abc import Awaitable, Callable, Sequence
 
@@ -51,6 +52,8 @@ class Memory:
         # The service takes a moment to show a write or a delete, so both are remembered here.
         self._fresh: dict[str, Record] = {}
         self._forgotten: set[str] = set()
+        # One save at a time: each has to see the one before it to join with it.
+        self._saving = asyncio.Lock()
 
     @property
     def kind(self) -> str:
@@ -72,6 +75,10 @@ class Memory:
         Either way the newer keeps a link to what it replaced.
         """
         _check(record.text, record.source, record.data)
+        async with self._saving:
+            return await self._save(record, judge)
+
+    async def _save(self, record: Record, judge: Judge | None) -> bool:
         try:
             if judge and record.kind == Kind.LESSONS:
                 old = await self._similar(record)

@@ -82,7 +82,8 @@ def make_engine(
 
 
 async def until(check: Callable[[], bool]) -> None:
-    async with asyncio.timeout(5):
+    # Some tests run real programs, and a busy machine is several times slower.
+    async with asyncio.timeout(30):
         while not check():  # noqa: ASYNC110 - polls state that has no event
             await asyncio.sleep(0.005)
 

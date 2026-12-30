@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import Sequence
 
 import pytest
@@ -210,3 +211,16 @@ async def test_related_lessons_join_into_one_that_keeps_its_links() -> None:
     await memory.save(new, relates("related", "round down, then give the leftover cent first"))
     (current,) = (await memory.recall("chicken bill round leftover cent")).records
     assert current.text.startswith("round down") and current.replaces == old.id
+
+
+async def test_lessons_saved_at_the_same_moment_still_join() -> None:
+    async def judge(new: str, old_ones: Sequence[Record]) -> Relation:
+        # Asking a model takes a while: others reach the same old lesson in the meantime.
+        await asyncio.sleep(0.01)
+        return Relation(id=old_ones[0].id, how="related", merged="one rule about the chicken bill")
+
+    memory = Memory(LocalMemory(), "me")
+    texts = ("round the chicken bill", "round the chicken bill first", "round a chicken bill up")
+    await asyncio.gather(*(memory.save(lesson(text), judge) for text in texts))
+    current = [r for r in await memory.every(Kind.LESSONS) if r.replaced_by is None]
+    assert len(current) == 1
