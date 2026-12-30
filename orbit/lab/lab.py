@@ -17,6 +17,7 @@ from typing import Any
 
 from orbit.config import Limits
 from orbit.lab.cloud import DENY_ALL, Cloud
+from orbit.lab.fly import FlyError
 from orbit.lab.golden import CHECKPOINT, ensure_golden, golden_name
 from orbit.lab.report import Report
 from orbit.lock import FileLock
@@ -155,8 +156,10 @@ class Lab:
         limits: Limits,
         prefix: str = PREFIX,
         lock_folder: Path | None = None,
+        busy_wait: float = 5,
     ) -> None:
         self.cloud = cloud
+        self.busy_wait = busy_wait
         self.limits = limits
         self.prefix = prefix
         self._lock_path = (lock_folder or Path(tempfile.gettempdir())) / f"orbit-{prefix}lock"
@@ -231,13 +234,22 @@ class Lab:
             raise LabError("the lab is not running")
         asked = time.monotonic()
         self.wake()
+        events: OnEvent = on_event or _ignore
+        waiting = [False]
+
+        def wait() -> None:
+            if not waiting[0]:
+                waiting[0] = True
+                events("waiting", "", time.monotonic() - asked)
+
+        if self._turns.full(job_id):
+            wait()
         await self._turns.acquire(job_id)
         try:
-            name, proof_seconds = await self._obtain()
+            name, proof_seconds = await self._obtain(wait)
         except BaseException:
             self._turns.release(job_id)
             raise
-        events: OnEvent = on_event or _ignore
         copy = Copy(self.cloud, name, job_id, events)
         self._copies.add(copy)
         try:
@@ -324,7 +336,8 @@ class Lab:
             with suppress(ValueError):
                 self._spares.remove(spare)
 
-    async def _obtain(self) -> tuple[str, float]:
+    async def _obtain(self, wait: Callable[[], None]) -> tuple[str, float]:
+        """A copy, however long it takes for there to be room for one."""
         while True:
             if self._spares:
                 spare = self._spares.popleft()
@@ -333,7 +346,15 @@ class Lab:
                 except Exception:
                     continue
             if self._can_fork():
-                return await self._claim(self._start_fork())
+                try:
+                    return await self._claim(self._start_fork())
+                except FlyError as error:
+                    if error.status != 429:
+                        raise
+                    wait()
+                    await asyncio.sleep(self.busy_wait)
+                    continue
+            wait()
             self._freed.clear()
             await self._freed.wait()
             if self._closing:

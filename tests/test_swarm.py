@@ -57,6 +57,7 @@ def plan(**more: object) -> str:
         "rules": ["Everyone pays an equal share.", "No people or a negative total is impossible."],
         "chosen": [2],
         "examples": [case(10, 2, 5), case(9, 0, None, 2)],
+        "parts": [],
         "builders": 5,
         "approaches": ["directly", "with decimals"],
     }
@@ -110,6 +111,8 @@ class Model(FakeProvider):
         super().__init__()
         self.script = script
         self.otherwise = script
+        # A prompt holding this never gets an answer.
+        self.stuck = ""
 
     async def send(self, ask: Ask) -> Raw:
         if ask.search:
@@ -117,6 +120,8 @@ class Model(FakeProvider):
             if isinstance(self.script.search, Exception):
                 raise self.script.search
             return self.script.search
+        if self.stuck and self.stuck in ask.prompt:
+            await asyncio.sleep(3600)
         return await super().send(ask)
 
 
@@ -131,7 +136,7 @@ class World:
         limits = Limits(max_running_helpers=20, max_running_per_job=14, rounds_per_job=10)
         self.engine = Engine(
             folder / "o.db",
-            Swarm(self.brain),
+            Swarm(self.brain, keep=folder / "jobs"),
             {
                 Role.SCOUT: Scout(self.brain),
                 Role.BUILDER: Builder(self.brain),
@@ -259,3 +264,36 @@ async def test_cancelling_leaves_no_copy(world: World) -> None:
     await until(lambda: bool(world.lab.open))
     await world.engine.stop(job_id)
     await asyncio.wait_for(until(lambda: not world.lab.open), 5)
+
+
+async def test_one_slow_builder_is_cut_off_and_the_job_still_passes(world: World) -> None:
+    world.engine.limits = world.engine.limits.model_copy(update={"straggler_seconds": 0.3})
+    world.script.plan = plan(builders=2, approaches=["quickly", "slowly"])
+    world.model.stuck = "Solve it this way: slowly"
+    job = await world.finish()
+    assert job.state == JobState.DONE, job.why
+    slow = next(t for t in job.tasks if t.key.startswith("builder-2"))
+    assert slow.state == "failed" and "finished long ago" in (slow.why or "")
+
+
+async def test_independent_parts_are_built_apart_and_joined(world: World) -> None:
+    parts = [{"name": "shares", "what": "split evenly"}, {"name": "check", "what": "refuse"}]
+    world.script.plan = plan(parts=parts)
+    job = await world.finish()
+    assert job.state == JobState.DONE, job.why
+    builds = [t for t in job.tasks if t.helper == Role.BUILDER]
+    assert [t.brief.part for t in builds] == ["shares", "check", ""]
+    assert "part written by Builder 2" in world.prompts("You are Builder")[-1]
+
+
+async def test_the_top_three_are_kept_with_their_files(world: World, tmp_path: Path) -> None:
+    job = await world.finish()
+    kept = sorted((tmp_path / "jobs" / job.id).iterdir())
+    assert [path.name.split("-")[0] for path in kept] == [
+        "1",
+        "2",
+        "3",
+        "cases.json",
+        "contract.txt",
+    ]
+    assert (kept[0] / "main.py").read_text().startswith("def split")

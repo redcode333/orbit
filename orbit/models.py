@@ -34,6 +34,8 @@ class Brief(Frozen):
     contract: str = ""
     # This helper's own angle: a question, a way to solve it, or what to attack.
     approach: str = ""
+    # The one part of the program this builder writes, if the work was split.
+    part: str = ""
     # A program to start from, and what it got wrong.
     start: str = ""
     faults: str = ""

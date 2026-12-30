@@ -1,6 +1,6 @@
 # Limits for the engine.
-max_running_helpers = 6
-max_running_per_job = 3
+max_running_helpers = 20
+max_running_per_job = 14
 # A helper may try several times, and the AI can be slow.
 seconds_per_task = 900
 seconds_per_coordinator_call = 400
@@ -9,11 +9,15 @@ steps_per_task = 40
 rounds_per_job = 10
 
 # Sealed copies. Spares count towards the overall limit and stay awake, which Fly bills.
-copies_overall = 9
-copies_per_job = 3
-spare_copies = 3
+# A job can hold six of one kind at once. Fly allows far more on a paid plan.
+copies_overall = 24
+copies_per_job = 18
+spare_copies = 8
 # Spares are deleted after this long with nothing to do, and forked again when a job arrives.
 spare_idle_seconds = 600
+
+# Once one helper of a kind succeeds, the rest get this long.
+straggler_seconds = 240
 
 # The most tokens one job may use, in and out together.
 job_token_limit = 200000

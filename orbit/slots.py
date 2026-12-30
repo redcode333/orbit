@@ -16,6 +16,10 @@ class FairSlots:
         self._served: dict[str, int] = {}
         self._turn = count()
 
+    def full(self, job_id: str) -> bool:
+        """True if this job would have to wait for a place."""
+        return not self._free or self._running[job_id] >= self._per_job
+
     async def acquire(self, job_id: str) -> None:
         place = asyncio.get_running_loop().create_future()
         self._waiting.setdefault(job_id, deque()).append(place)

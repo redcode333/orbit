@@ -224,9 +224,17 @@ class Engine:
         except Exception:
             log.exception("could not learn from job %s", job.id)
 
+    def _cut(self, job_id: str, helper: Role) -> None:
+        """One of them succeeded long ago, so the job does not wait for the rest."""
+        for run in list(self._live.get(job_id, ())):
+            if run.helper == helper:
+                run.give_up("too slow: others of its kind finished long ago")
+
     async def _run_round(self, job_id: str) -> None:
         wake = self._wake[job_id]
         runners: dict[str, asyncio.Task[None]] = {}
+        timers: dict[Role, asyncio.TimerHandle] = {}
+        loop = asyncio.get_running_loop()
         try:
             while True:
                 wake.clear()
@@ -236,6 +244,13 @@ class Engine:
                 tasks = self._store.tasks(job_id)
                 if all(task.state in FINISHED_TASKS for task in tasks):
                     return
+                newest = max(task.round for task in tasks)
+                for task in tasks:
+                    done = task.state == TaskState.DONE and task.round == newest
+                    if done and task.helper not in timers:
+                        seconds = self.limits.straggler_seconds
+                        cut = partial(self._cut, job_id, task.helper)
+                        timers[task.helper] = loop.call_later(seconds, cut)
                 states = {task.key: task.state for task in tasks}
                 for task in tasks:
                     runner = runners.get(task.id)
@@ -263,6 +278,8 @@ class Engine:
                         runners[task.id] = runner
                 await wake.wait()
         finally:
+            for timer in timers.values():
+                timer.cancel()
             for runner in runners.values():
                 runner.cancel()
             await asyncio.gather(*runners.values(), return_exceptions=True)

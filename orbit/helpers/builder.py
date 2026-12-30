@@ -12,7 +12,7 @@ from orbit.helpers.common import instructions, without_comments
 from orbit.helpers.harness import judge_case, run_cases, told
 from orbit.helpers.results import Built, Facts
 from orbit.interfaces import Tools
-from orbit.models import Done, Failed, Finding, NewFinding, Outcome, Task
+from orbit.models import Done, Failed, Finding, NewFinding, Outcome, Role, Task
 from orbit.store import name_of
 
 
@@ -28,8 +28,12 @@ def _prompt(task: Task, contract: Contract, notes: Sequence[Finding]) -> str:
     if task.brief.remembered:
         parts.append(as_data("lessons from earlier jobs", "\n".join(task.brief.remembered)))
     for note in notes:
-        facts = Facts.model_validate_json(note.text)
-        parts.append(as_data("facts found by Scout", facts.facts))
+        if note.helper == Role.SCOUT:
+            facts = Facts.model_validate_json(note.text)
+            parts.append(as_data("facts found by Scout", facts.facts))
+        else:
+            part = Built.model_validate_json(note.text)
+            parts.append(as_data(f"part written by {part.name}", part.program))
     if task.brief.start:
         parts.append(as_data("a program to start from and improve", task.brief.start))
     if task.brief.faults:
@@ -54,17 +58,22 @@ class Builder:
             for attempt in range(1, tries + 1):
                 await tools.progress(f"writing the program, try {attempt} of {tries}")
                 written = (await model.ask(prompt, Program, system=instructions("builder"))).value
-                ran = await run_cases(copy, written.program, contract.function, contract.examples)
+                # A part is not the whole function, so only its loading can be checked.
+                examples = () if task.brief.part else contract.examples
+                ran = await run_cases(copy, written.program, contract.function, examples)
                 wrong = [
                     f"{contract.function}(**{case.given}) should {case.wanted()}, but {told(got)}"
-                    for case, got in zip(contract.examples, ran.results, strict=True)
+                    for case, got in zip(examples, ran.results, strict=True)
                     if not judge_case(case, got)
                 ]
-                total = len(contract.examples)
+                if task.brief.part and ran.report.exit_code:
+                    wrong = [ran.report.stderr[-600:] or "it could not be run"]
+                total = len(examples)
                 passed = total - len(wrong)
                 await tools.progress(f"try {attempt} passed {passed} of {total} examples")
                 # A program that cannot even be called is not worth handing on.
-                if passed and (best is None or passed > best.passed):
+                loads = not wrong if task.brief.part else passed > 0
+                if loads and (best is None or passed > best.passed):
                     best = Built(
                         name=name,
                         program=without_comments(written.program),

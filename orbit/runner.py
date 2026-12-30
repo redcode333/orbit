@@ -28,10 +28,14 @@ class HelperRun:
 
     def __init__(self, store: Store, task: Task, limit: int, lab: Lab | None) -> None:
         self.cancelled = asyncio.Event()
-        self.over_limit = asyncio.Event()
+        # Set when the engine gives up on this run, with the reason.
+        self.gave_up = asyncio.Event()
+        self.why = ""
+        self.helper = task.helper
         self._store = store
         self._task = task
         self._task_id = task.id
+        self._limit = limit
         self._left = limit - store.steps(task.id)
         self._closed = False
         self._lab = lab
@@ -61,6 +65,11 @@ class HelperRun:
             finally:
                 self._copies.discard(copy)
 
+    def give_up(self, why: str) -> None:
+        self.why = why
+        self.gave_up.set()
+        self.close()
+
     def close(self) -> None:
         """Also deletes this run's copies, so a helper that ignores a cancel keeps none."""
         self._closed = True
@@ -75,8 +84,7 @@ class HelperRun:
 
     def _step(self) -> None:
         if not self._closed and self._left <= 0:
-            self.over_limit.set()
-            self.close()
+            self.give_up(f"reached the step limit of {self._limit}")
         if self._closed:
             raise asyncio.CancelledError
         self._left -= 1
@@ -114,13 +122,13 @@ async def _end(work: asyncio.Task[Outcome]) -> None:
 
 
 async def _watch(work: asyncio.Task[Outcome], run: HelperRun, limits: Limits) -> Outcome:
-    trip = asyncio.create_task(run.over_limit.wait())
+    trip = asyncio.create_task(run.gave_up.wait())
     try:
         done, _ = await asyncio.wait(
             {work, trip}, timeout=limits.seconds_per_task, return_when=asyncio.FIRST_COMPLETED
         )
-        if run.over_limit.is_set():
-            return Failed(why=f"reached the step limit of {limits.steps_per_task}")
+        if run.gave_up.is_set():
+            return Failed(why=run.why)
         if work not in done:
             return Failed(why=f"reached the time limit of {limits.seconds_per_task:g} seconds")
         if work.cancelled():

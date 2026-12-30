@@ -94,7 +94,7 @@ async def running(
         try:
             engine = Engine(
                 database,
-                Swarm(brain, memory),
+                Swarm(brain, memory, keep=folder / "jobs"),
                 {
                     Role.SCOUT: Scout(brain),
                     Role.BUILDER: Builder(brain),

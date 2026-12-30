@@ -27,7 +27,7 @@ def in_words(event: Event) -> str:
         case "progress":
             said = text
         case "finding_posted":
-            said = f"noted: {text}"
+            said = "handed over its result" if data.get("type") == "result" else f"noted: {text}"
         case "finding_passed":
             said = f"was given finding {data.get('finding')} from {data.get('sender')}"
         case "question_asked":
@@ -65,6 +65,8 @@ def in_words(event: Event) -> str:
             said = "refused to save something that looked like a secret"
         case "not_learned":
             said = f"could not learn from this job: {data.get('why', '')}"
+        case "copy_waiting":
+            said = "waiting for a free Sprite"
         case kind if kind.startswith("copy_"):
             step = kind.removeprefix("copy_")
             said = f"copy {data.get('sprite')} {step} ({data.get('seconds')}s)"

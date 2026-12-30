@@ -3,7 +3,9 @@
 It keeps no state of its own. What has happened is read from the job each time.
 """
 
+import json
 from collections.abc import Sequence
+from pathlib import Path
 
 from pydantic import BaseModel
 
@@ -28,6 +30,7 @@ from orbit.models import (
     TaskView,
 )
 from orbit.states import TaskState
+from orbit.store import name_of
 
 FIX_ROUNDS = 3
 ANGLES = (
@@ -46,6 +49,11 @@ class Input(BaseModel):
     meaning: str
 
 
+class Part(BaseModel):
+    name: str
+    what: str
+
+
 class Plan(BaseModel):
     question: str
     needs_web: bool
@@ -56,6 +64,7 @@ class Plan(BaseModel):
     rules: list[str]
     chosen: list[int]
     examples: list[Written]
+    parts: list[Part]
     builders: int
     approaches: list[str]
 
@@ -114,9 +123,13 @@ def _spec(kind: str, number: int, round_: int, brief: Brief, notes: Sequence[int
 
 
 class Swarm:
-    def __init__(self, brain: Brain, memory: Memory | None = None) -> None:
+    def __init__(
+        self, brain: Brain, memory: Memory | None = None, keep: Path | None = None
+    ) -> None:
         self.brain = brain
         self.memory = memory
+        # Where the best programs are written, so that the owner can pick one.
+        self.keep = keep
 
     async def plan(self, job: JobView) -> Sequence[TaskSpec] | Question:
         plan = await self._write_contract(job, ())
@@ -155,6 +168,8 @@ class Swarm:
         if Role.BUILDER in last:
             if not builders:
                 return ()
+            if any(task.brief.part for task in _latest(job, Role.BUILDER)):
+                return self._join(job, builders)
             fixing = any(task.brief.faults for task in _latest(job, Role.BUILDER))
             return self._judge(job) if fixing else self._breakers(job, builders)
         if Role.BREAKER in last:
@@ -169,6 +184,8 @@ class Swarm:
         best = judged.ranked[0]
         contract = Contract.model_validate_json(_latest(job, Role.JUDGE)[0].brief.contract)
         said = [f"{best.name} passed {best.passed} of {best.total} cases: {contract.signature()}."]
+        if self.keep:
+            said.append(f"The best programs are in {self._save(job.id, contract, judged)}")
         said += [f"I chose: {contract.rules[n - 1]}" for n in contract.chosen]
         if best.passed == best.total and best.total:
             return Decision(next=Next.DONE, summary="\n".join(said))
@@ -184,6 +201,24 @@ class Swarm:
             self.brain.store.job_event(
                 job.id, "chose", rule=number, text=contract.rules[number - 1]
             )
+        allowed = self.brain.count(Who.BUILDER)
+        if 2 <= len(plan.parts) <= allowed:
+            return tuple(
+                _spec(
+                    "builder",
+                    n,
+                    job.round + 1,
+                    _brief(
+                        job,
+                        contract,
+                        "one part",
+                        part=part.name,
+                        approach=f"Write only this part, to be joined with the others: {part.what}",
+                    ),
+                    facts,
+                )
+                for n, part in enumerate(plan.parts, 1)
+            )
         count = self._how_many(job, Who.BUILDER, max(plan.builders, 1))
         approaches = plan.approaches or [""]
         return tuple(
@@ -198,6 +233,10 @@ class Swarm:
             )
             for n in range(1, count + 1)
         )
+
+    def _join(self, job: JobView, parts: Sequence[Finding]) -> Sequence[TaskSpec]:
+        brief = _brief(job, self._contract(job), "the function", approach="Join the parts.")
+        return (_spec("builder", 1, job.round + 1, brief, [part.id for part in parts]),)
 
     def _breakers(self, job: JobView, builders: Sequence[Finding]) -> Sequence[TaskSpec]:
         contract = self._contract(job)
@@ -245,10 +284,14 @@ class Swarm:
         self.brain.store.job_event(job.id, "fixing", round=len(rounds) + 1, faults=len(best.faults))
         contract = self._contract(job)
         mine = {scored.name: scored for scored in judged.ranked}
-        first = [t for t in job.tasks if t.helper == Role.BUILDER and not t.brief.faults]
+        first = [
+            t
+            for t in job.tasks
+            if t.helper == Role.BUILDER and not t.brief.faults and not t.brief.part
+        ]
         specs: list[TaskSpec] = []
         for n, task in enumerate(first, 1):
-            own: Scored = mine.get(f"Builder {n}", best)
+            own: Scored = mine.get(name_of(task.key), best)
             if not own.faults:
                 own = best
             faults = "\n".join(
@@ -268,6 +311,18 @@ class Swarm:
         return tuple(specs)
 
     # Parts
+
+    def _save(self, job_id: str, contract: Contract, judged: Judged) -> Path:
+        assert self.keep
+        folder = self.keep / job_id
+        for place, scored in enumerate(judged.ranked[:3], 1):
+            own = folder / f"{place}-{scored.name.lower().replace(' ', '-')}"
+            own.mkdir(parents=True, exist_ok=True)
+            (own / "main.py").write_text(scored.program, encoding="utf-8")
+        (folder / "contract.txt").write_text(contract.text(), encoding="utf-8")
+        cases = [case.model_dump() for case in judged.cases]
+        (folder / "cases.json").write_text(json.dumps(cases, indent=1), encoding="utf-8")
+        return folder
 
     def _contract(self, job: JobView) -> Contract:
         task = next(t for t in reversed(job.tasks) if t.helper == Role.BUILDER)

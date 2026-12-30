@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from orbit.brain.brain import Brain, ModelInfo
-from orbit.brain.settings import Effort, RoleSettings, Who
+from orbit.brain.settings import MOST_OF_A_KIND, Effort, RoleSettings, Who
 from orbit.engine import Engine
 from orbit.memory.memory import Memory, Recall, SecretRefused
 from orbit.memory.record import Kind, MemoryDown, Record
@@ -31,6 +31,15 @@ class NewAnswer(BaseModel):
 class NewSettings(BaseModel):
     model: str = Field(min_length=1, max_length=100)
     effort: Effort
+
+
+class Options(BaseModel):
+    """The most helpers of each kind a job may use."""
+
+    scouts: int = Field(ge=1, le=MOST_OF_A_KIND)
+    builders: int = Field(ge=1, le=MOST_OF_A_KIND)
+    breakers: int = Field(ge=1, le=MOST_OF_A_KIND)
+    always_all: bool = False
 
 
 class NewText(BaseModel):
@@ -126,6 +135,29 @@ def _brain_routes(app: FastAPI, brain: Brain) -> None:
             raise HTTPException(409, "that model cannot be used right now")
         brain.save(who, new.model, new.effort)
         return current()
+
+    def team() -> Options:
+        return Options(
+            scouts=brain.count(Who.SCOUT),
+            builders=brain.count(Who.BUILDER),
+            breakers=brain.count(Who.BREAKER),
+            always_all=brain.always_all(),
+        )
+
+    @app.get("/team")
+    async def read_team() -> Options:
+        return team()
+
+    @app.put("/team")
+    async def change_team(new: Options) -> Options:
+        for who, count in (
+            (Who.SCOUT, new.scouts),
+            (Who.BUILDER, new.builders),
+            (Who.BREAKER, new.breakers),
+        ):
+            brain.option(f"count:{who}", str(count))
+        brain.option("always_all", "1" if new.always_all else "0")
+        return team()
 
     @app.get("/models")
     async def models() -> list[ModelInfo]:
