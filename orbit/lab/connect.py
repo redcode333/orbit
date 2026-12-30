@@ -25,5 +25,7 @@ def read_token(env_file: Path) -> str:
     raise NoToken(f"set {TOKEN}, or put it in {env_file}")
 
 
-def fly_lab(env_file: Path, limits: Limits) -> Lab:
-    return Lab(FlyClient(read_token(env_file), PREFIX), limits, PREFIX)
+def fly_lab(env_file: Path, limits: Limits, owner: str) -> Lab:
+    """Everything this owner makes has their id in its name, and nothing else is ever touched."""
+    prefix = f"{PREFIX}{owner}-"
+    return Lab(FlyClient(read_token(env_file), prefix), limits, prefix)
