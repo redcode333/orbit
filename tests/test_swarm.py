@@ -331,3 +331,10 @@ async def test_a_builder_uses_what_another_found_and_it_is_recorded(world: World
     await world.finish()
     used = [(d["name"], d["sender"]) for d in world.told("finding_used")]
     assert ("Builder 1", "Builder 2") in used or ("Builder 2", "Builder 1") in used
+
+
+async def test_it_says_when_nothing_could_be_looked_up(world: World) -> None:
+    world.script.plan = plan(needs_web=True, builders=1)
+    job = await world.finish()
+    assert job.state == JobState.DONE
+    assert "No Scout could search" in (job.summary or "") and world.told("no_search")

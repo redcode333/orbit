@@ -118,3 +118,10 @@ async def test_the_index_is_made_only_if_it_is_missing() -> None:
         "full_text_search": {"language": "en"},
         "embed": {},
     }
+
+
+async def test_a_passing_hiccup_is_retried() -> None:
+    answers = [httpx.Response(502, text="x"), httpx.Response(202, json={})]
+    memory, seen = pinecone(lambda request: answers.pop(0))
+    await memory.delete("ns", ["a"])
+    assert len(seen) == 2

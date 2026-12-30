@@ -17,6 +17,9 @@ VERSION = "2026-07"
 INDEX = "orbit-memory"
 # A match by meaning below this is not about the same thing.
 CLOSE_ENOUGH = 0.2
+# Refusals that usually pass, and how long to leave between tries.
+PASSING = (429, 502, 503, 504)
+WAITS = (0.5, 2.0)
 SCHEMA = {
     "fields": {"text": {"type": "string", "full_text_search": {"language": "en"}, "embed": {}}}
 }
@@ -103,10 +106,17 @@ class Pinecone:
         self, method: str, path: str, *, missing_is_none: bool = False, **request: Any
     ) -> dict[str, Any] | None:
         headers = {"X-Pinecone-Api-Version": VERSION}
+        url = self.base + path
         try:
-            response = await self._http.request(
-                method, self.base + path, headers=headers, timeout=30, **request
-            )
+            response = await self._http.request(method, url, headers=headers, timeout=30, **request)
+            # Writes carry their ids, so sending one again changes nothing.
+            for wait in WAITS:
+                if response.status_code not in PASSING:
+                    break
+                await asyncio.sleep(wait)
+                response = await self._http.request(
+                    method, url, headers=headers, timeout=30, **request
+                )
             if missing_is_none and response.status_code == 404:
                 return None
             if response.is_error:

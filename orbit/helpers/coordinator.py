@@ -165,6 +165,8 @@ class Swarm:
         last = {task.helper for task in job.tasks if task.round == job.round}
         if Role.SCOUT in last:
             facts = _results(job, Role.SCOUT)
+            if not facts:
+                self.brain.store.job_event(job.id, "no_search")
             brief = _latest(job, Role.SCOUT)[0].brief
             tool = Tool.model_validate_json(brief.tool) if brief.tool else None
             kept = Plan.model_validate_json(brief.contract)
@@ -193,6 +195,9 @@ class Swarm:
         if self.keep:
             said.append(f"The best programs are in {self._save(job.id, contract, judged)}")
         said += [f"I chose: {contract.rules[n - 1]}" for n in contract.chosen]
+        searched = [t for t in job.tasks if t.helper == Role.SCOUT]
+        if searched and not _results(job, Role.SCOUT):
+            said.append("No Scout could search the web, so nothing here was looked up.")
         if best.passed == best.total and best.total:
             return Decision(next=Next.DONE, summary="\n".join(said))
         said += [f"Still wrong: {f.case.given} gave {f.got}" for f in best.faults[:3]]
