@@ -24,6 +24,9 @@ shell="$(find /opt/browsers -type f -name chrome-headless-shell | head -1)"
 printf '#!/bin/sh\nexec %s --no-sandbox --headless --disable-gpu "$@"\n' "$shell" > /usr/local/bin/chromium
 chmod 755 /usr/local/bin/chromium
 
+# The watcher, readable by root only.
+cp "$(dirname "$0")"/*.py /opt/orbit/
+
 # Fail the build rather than ship a copy with a tool missing.
 for tool in python3 node sqlite3 chromium strace; do
     su runner -s /bin/sh -c "PATH=/usr/local/bin:/usr/bin:/bin $tool --version"
