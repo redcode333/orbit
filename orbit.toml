@@ -1,8 +1,9 @@
 # Limits for the engine.
 max_running_helpers = 6
 max_running_per_job = 3
-seconds_per_task = 300
-seconds_per_coordinator_call = 120
+# A helper may try several times, and the AI can be slow.
+seconds_per_task = 900
+seconds_per_coordinator_call = 400
 steps_per_task = 40
 rounds_per_job = 6
 
