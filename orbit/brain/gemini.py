@@ -12,6 +12,8 @@ from orbit.brain.provider import Ask, ProviderError, Raw, Source, TooBusy
 
 # Overloaded or over a limit: worth asking again.
 BUSY = (429, 500, 502, 503, 504)
+# How long an answer may take, by thinking level. Fly's gateway gives up at about 125.
+SECONDS = {"low": 45, "medium": 60, "high": 120}
 
 
 def _wait(response: httpx.Response, error: dict[str, Any]) -> float | None:
@@ -61,7 +63,8 @@ class Gemini:
             body["systemInstruction"] = {"parts": [{"text": ask.system}]}
         if ask.search:
             body["tools"] = [{"google_search": {}}]
-        found = await self._call("POST", f"/v1beta/models/{ask.model}:generateContent", json=body)
+        path = f"/v1beta/models/{ask.model}:generateContent"
+        found = await self._call("POST", path, SECONDS.get(ask.thinking, 60), json=body)
         candidates = cast("list[dict[str, Any]]", found.get("candidates") or [{}])
         candidate = candidates[0]
         text = "".join(
@@ -85,9 +88,14 @@ class Gemini:
             output_tokens=usage.get("candidatesTokenCount", 0) + usage.get("thoughtsTokenCount", 0),
         )
 
-    async def _call(self, method: str, path: str, **request: Any) -> dict[str, Any]:
+    async def _call(
+        self, method: str, path: str, seconds: float = 30, **request: Any
+    ) -> dict[str, Any]:
         try:
-            response = await self._http.request(method, self.base + path, timeout=180, **request)
+            url = self.base + path
+            response = await self._http.request(method, url, timeout=seconds, **request)
+        except httpx.TimeoutException:
+            raise TooBusy(None, f"no answer in {seconds:g} seconds", slow=True) from None
         except httpx.HTTPError as error:
             raise ProviderError(f"could not reach Gemini: {type(error).__name__}") from None
         try:
@@ -102,5 +110,6 @@ class Gemini:
         )
         message = f"Gemini said {response.status_code}: {str(detail.get('message', ''))[:300]}"
         if response.status_code in BUSY:
-            raise TooBusy(_wait(response, detail), message)
+            slow = detail.get("code") == "operation_timeout"
+            raise TooBusy(_wait(response, detail), message, slow=slow)
         raise ProviderError(message)

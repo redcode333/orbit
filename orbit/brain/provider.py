@@ -40,9 +40,13 @@ class ProviderError(Exception):
 class TooBusy(ProviderError):
     """Too many requests, or the service is overloaded. `wait` is what it asked for."""
 
-    def __init__(self, wait: float | None, message: str = "too many requests") -> None:
+    def __init__(
+        self, wait: float | None, message: str = "too many requests", *, slow: bool = False
+    ) -> None:
         super().__init__(message)
         self.wait = wait
+        # It never answered. Asking the same model again would likely cost the same time.
+        self.slow = slow
 
 
 class Provider(Protocol):

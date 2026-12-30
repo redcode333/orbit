@@ -28,6 +28,10 @@ from orbit.store import Store
 # Attempts on one model before moving to the lighter one.
 ATTEMPTS = 3
 MOST_WAIT = 90.0
+# A call still running after this many seconds says so, so that the screen never looks stuck.
+SLOW_AFTER = 10.0
+# How long a model that was given up on is left alone.
+REST_SECONDS = 120.0
 
 
 class BrainError(Exception):
@@ -139,6 +143,7 @@ class Brain:
         self.limits = limits
         self._sleep = sleep
         self._lines: dict[str, _Line] = {}
+        self._resting: dict[str, float] = {}
         self._store: Store | None = None
 
     def attach(self, store: Store) -> None:
@@ -215,6 +220,9 @@ class Brain:
         settings = self.settings(caller.who)
         first = settings.model
         choices = [first] if first == LITE else [first, LITE]
+        # A model that just failed is skipped, unless there is nothing else.
+        now_ = time.monotonic()
+        choices = [c for c in choices if self._resting.get(c, 0) <= now_] or choices[-1:]
         last = ""
         for model in choices:
             ask = Ask(
@@ -236,7 +244,9 @@ class Brain:
                     return await self._queued(caller, ask, switched), model
                 except TooBusy as busy:
                     last = str(busy)
-                    if attempt + 1 == ATTEMPTS:
+                    hung = busy.slow and model != choices[-1]
+                    if attempt + 1 == ATTEMPTS or hung:
+                        self._resting[model] = time.monotonic() + REST_SECONDS
                         break
                     wait = min(busy.wait or 2.0 ** (attempt + 1), MOST_WAIT)
                     wait *= 1 + random.random() / 4
@@ -259,7 +269,14 @@ class Brain:
                 if line.started:
                     line.started.popleft()
             started = time.monotonic()
-            raw = await self.provider.send(ask)
+            notice = asyncio.get_running_loop().call_later(
+                SLOW_AFTER,
+                lambda: self._event(caller, "waiting_for_ai", model=ask.model, seconds=None),
+            )
+            try:
+                raw = await self.provider.send(ask)
+            finally:
+                notice.cancel()
             self._record(caller, ask.model, switched, raw, time.monotonic() - started)
             return raw
 

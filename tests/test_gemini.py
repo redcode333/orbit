@@ -117,3 +117,21 @@ async def test_models_are_listed_across_pages() -> None:
     )
     assert await provider.models() == ["a", "b"]
     assert seen[1].url.params["pageToken"] == "n"
+
+
+async def test_no_answer_in_time_counts_as_busy_and_slow() -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("slow")
+
+    provider = Gemini(BASE, httpx.AsyncClient(transport=httpx.MockTransport(handle)))
+    with pytest.raises(TooBusy) as busy:
+        await provider.send(ask())
+    assert busy.value.slow
+
+
+async def test_the_gateway_giving_up_counts_as_slow() -> None:
+    gave_up = {"error": {"code": "operation_timeout", "message": "Operation timed out."}}
+    provider, _ = gemini(httpx.Response(502, json=gave_up))
+    with pytest.raises(TooBusy) as busy:
+        await provider.send(ask())
+    assert busy.value.slow

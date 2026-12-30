@@ -170,3 +170,30 @@ async def test_cancelling_cancels_the_call_and_frees_its_place(store: Store) -> 
     provider.answers.append('{"answer": 1}')
     async with asyncio.timeout(1):
         await model.ask("q", Shape)
+
+
+async def test_a_model_that_hangs_is_swapped_at_once(store: Store) -> None:
+    provider = FakeProvider(TooBusy(None, "no answer in time", slow=True), '{"answer": 1}')
+    brain, waits = brain_with(store, provider)
+    reply = await brain.model(store.create_job("x"), Who.BUILDER).ask("q", Shape)
+    assert reply.model == LITE and not waits
+    assert [ask.model for ask in provider.asked] == [FLASH, LITE]
+
+
+async def test_a_model_just_given_up_on_is_not_tried_again_for_a_while(store: Store) -> None:
+    provider = FakeProvider(TooBusy(None, slow=True), '{"answer": 1}', '{"answer": 2}')
+    brain, _ = brain_with(store, provider)
+    job = store.create_job("x")
+    await brain.model(job, Who.BUILDER).ask("q", Shape)
+    await brain.model(job, Who.BUILDER).ask("q", Shape)
+    assert [ask.model for ask in provider.asked] == [FLASH, LITE, LITE]
+    assert brain.calls(job)[-1].switched_from == FLASH
+
+
+async def test_a_slow_call_says_it_is_waiting(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("orbit.brain.brain.SLOW_AFTER", 0.001)
+    brain, _ = brain_with(store, FakeProvider('{"answer": 1}'))
+    await brain.model(store.create_job("x"), Who.BUILDER).ask("q", Shape)
+    assert "waiting_for_ai" in kinds(store)
