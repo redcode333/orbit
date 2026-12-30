@@ -1,10 +1,30 @@
 """What the engine plugs into. Real helpers and the real coordinator implement these."""
 
 import asyncio
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
+from contextlib import AbstractAsyncContextManager
 from typing import Protocol
 
+from orbit.lab.report import Report
 from orbit.models import Decision, Finding, JobView, NewFinding, Outcome, Task, TaskSpec
+
+
+class SealedCopy(Protocol):
+    name: str
+
+    async def put(self, files: Mapping[str, bytes]) -> None: ...
+
+    async def run(self, command: str | Sequence[str], seconds: float) -> Report: ...
+
+    async def get(self, path: str) -> bytes: ...
+
+
+class Lab(Protocol):
+    def copy(
+        self, job_id: str, purpose: str, on_event: Callable[[str, str, float], None] | None = None
+    ) -> AbstractAsyncContextManager[SealedCopy]: ...
+
+    def release(self, copy: object) -> None: ...
 
 
 class Tools(Protocol):
@@ -14,6 +34,10 @@ class Tools(Protocol):
     async def progress(self, text: str) -> None: ...
 
     async def post(self, finding: NewFinding) -> None: ...
+
+    def copy(self, purpose: str) -> AbstractAsyncContextManager[SealedCopy]:
+        """A sealed copy, deleted when the block ends. Scout has none."""
+        ...
 
 
 class Helper(Protocol):

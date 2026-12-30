@@ -8,7 +8,8 @@ from pathlib import Path
 from orbit.config import Limits
 from orbit.db import Database
 from orbit.events import follow
-from orbit.interfaces import Coordinator, Helper
+from orbit.interfaces import Coordinator, Helper, Lab
+from orbit.lock import FileLock
 from orbit.models import Event, Failed, JobView, Next, Role
 from orbit.runner import HelperRun, clean, run_task
 from orbit.slots import FairSlots
@@ -29,10 +30,14 @@ class Engine:
         coordinator: Coordinator,
         helpers: Mapping[Role, Helper],
         limits: Limits,
+        lab: Lab | None = None,
     ) -> None:
         self.coordinator = coordinator
         self.helpers = helpers
         self.limits = limits
+        self.lab = lab
+        # Taken first: recovery below would stop the jobs of an engine that is still running.
+        self._lock = FileLock(path.with_name(path.name + ".lock"))
         self._db = Database(path)
         self._store = Store(self._db)
         self._slots = FairSlots(limits.max_running_helpers, limits.max_running_per_job)
@@ -106,6 +111,7 @@ class Engine:
         if drivers:
             await asyncio.wait(drivers, timeout=1)
         self._db.close()
+        self._lock.release()
 
     # Driving a job
 
@@ -183,6 +189,7 @@ class Engine:
                                 job_id,
                                 task.id,
                                 self._live[job_id],
+                                self.lab,
                             )
                         )
                         runner.add_done_callback(lambda _: wake.set())

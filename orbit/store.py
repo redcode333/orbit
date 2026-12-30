@@ -259,6 +259,19 @@ class Store:
             change.execute("update tasks set steps=steps+1 where id=?", task_id)
             self._add_finding(change, row, FindingKind.NOTE, finding)
 
+    def copy_event(self, task_id: str, kind: str, sprite: str, seconds: float) -> None:
+        """Recorded even after a stop, because the copy is still deleted then."""
+        with self.db.change() as change:
+            row = self._task_row(task_id)
+            change.event(
+                row["job_id"],
+                f"copy_{kind}",
+                task=task_id,
+                helper=row["helper"],
+                sprite=sprite,
+                seconds=round(float(seconds), 3),
+            )
+
     # Parts of a change
 
     def _move_job(

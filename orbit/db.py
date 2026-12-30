@@ -51,7 +51,7 @@ class Change:
     def execute(self, sql: str, *values: object) -> sqlite3.Cursor:
         return self._connection.execute(sql, values)
 
-    def event(self, job_id: str, kind: str, **data: str | int | None) -> None:
+    def event(self, job_id: str, kind: str, **data: str | int | float | None) -> None:
         self.execute(
             "insert into events(job_id, kind, data, time) values(?,?,?,?)",
             job_id,

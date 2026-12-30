@@ -131,5 +131,5 @@ class Event(Frozen):
     id: int
     job_id: str
     kind: str
-    data: dict[str, str | int | None]
+    data: dict[str, str | int | float | None]
     time: datetime

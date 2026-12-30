@@ -1,9 +1,6 @@
 """One test or more for every promise the engine makes."""
 
 import asyncio
-import subprocess
-import sys
-import textwrap
 import time
 from collections.abc import Sequence
 from contextlib import suppress
@@ -16,10 +13,10 @@ from orbit.interfaces import Tools
 from orbit.models import Done, Failed, Finding, NewFinding, Outcome, Question, Role, Task
 from orbit.states import JobState, TaskState
 
+from .crash import crashing
 from .scripted import Rounds, hang, make_engine, one_round, reach, spec, succeed, until
 
 READY = JobState.WAITING_FOR_YOU
-ROOT = Path(__file__).parent.parent
 
 
 def states(engine_job_tasks: Sequence[object]) -> dict[str, TaskState]:
@@ -354,17 +351,8 @@ CRASH = """
 
 async def test_after_a_crash_nothing_stays_working(tmp_path: Path) -> None:
     path = tmp_path / "o.db"
-    process = subprocess.Popen(  # noqa: ASYNC220 - the point is to kill a real process
-        [sys.executable, "-c", textwrap.dedent(CRASH), str(path)],
-        cwd=ROOT,
-        stdout=subprocess.PIPE,
-        text=True,
-    )
-    assert process.stdout
-    done, waiting, asking = process.stdout.readline().split()
-    process.kill()
-    process.wait()
-    process.stdout.close()
+    with crashing(CRASH, str(path)) as ids:
+        done, waiting, asking = ids
 
     engine = make_engine(path, one_round(spec("a")), scout=succeed)
     assert engine.job(done).state == JobState.DONE
