@@ -1,6 +1,6 @@
-"""The simple coordinator: Scout if facts are needed, then Builder, then Breaker.
+"""Orbit writes the contract, then runs the swarm: scouts, builders, breakers, the judge.
 
-It is replaced in a later step, so it keeps no state between calls.
+It keeps no state of its own. What has happened is read from the job each time.
 """
 
 from collections.abc import Sequence
@@ -9,8 +9,11 @@ from pydantic import BaseModel
 
 from orbit.brain.brain import Brain
 from orbit.brain.settings import Who
+from orbit.contract import Contract, Field
+from orbit.data import as_data
+from orbit.helpers.breaker import Written, usable
 from orbit.helpers.common import instructions
-from orbit.helpers.results import Built, Verdict
+from orbit.helpers.results import Built, Cases, Facts, Judged, Scored
 from orbit.memory.memory import Memory
 from orbit.models import (
     Brief,
@@ -19,97 +22,276 @@ from orbit.models import (
     FindingKind,
     JobView,
     Next,
+    Question,
     Role,
     TaskSpec,
+    TaskView,
 )
 from orbit.states import TaskState
 
-
-class Needs(BaseModel):
-    needs_facts: bool
-
-
-def _builder(job: JobView, remembered: tuple[str, ...], notes: tuple[int, ...] = ()) -> TaskSpec:
-    brief = Brief(
-        goal=job.request,
-        bring_back="a program whose checks pass",
-        stop_when="the checks pass or the tries run out",
-        remembered=remembered,
-    )
-    return TaskSpec(key="build", helper=Role.BUILDER, brief=brief, notes=notes)
+FIX_ROUNDS = 3
+ANGLES = (
+    "rounding and leftover cents",
+    "nobody or one person",
+    "huge and repeated values",
+    "rules that interact",
+    "wrong or missing input",
+    "negative and zero",
+)
 
 
-def _result(job: JobView, key: str) -> Finding | None:
-    """What a task handed on, if it finished."""
-    for task in job.tasks:
-        if task.key == key and task.state == TaskState.DONE:
-            return next(
-                f for f in job.findings if f.task_id == task.id and f.kind == FindingKind.RESULT
-            )
+class Input(BaseModel):
+    name: str
+    type: str
+    meaning: str
+
+
+class Plan(BaseModel):
+    question: str
+    needs_web: bool
+    questions: list[str]
+    function: str
+    inputs: list[Input]
+    output: str
+    rules: list[str]
+    chosen: list[int]
+    examples: list[Written]
+    builders: int
+    approaches: list[str]
+
+    def contract(self) -> Contract:
+        bare = Contract(
+            function=self.function,
+            inputs=tuple(Field(**field.model_dump()) for field in self.inputs),
+            output=self.output,
+            rules=tuple(self.rules),
+            examples=(),
+            chosen=tuple(n for n in self.chosen if 1 <= n <= len(self.rules)),
+        )
+        return bare.model_copy(update={"examples": usable(self.examples, bare)})
+
+
+def _done(job: JobView, task: TaskView) -> Finding | None:
+    if task.state != TaskState.DONE:
+        return None
+    return next(f for f in job.findings if f.task_id == task.id and f.kind == FindingKind.RESULT)
+
+
+def _latest(job: JobView, role: Role) -> list[TaskView]:
+    """The tasks of the newest round that had this kind of helper."""
+    mine = [task for task in job.tasks if task.helper == role]
+    return [task for task in mine if task.round == mine[-1].round] if mine else []
+
+
+def _results(job: JobView, role: Role) -> list[Finding]:
+    return [found for task in _latest(job, role) if (found := _done(job, task))]
+
+
+def _judged(job: JobView) -> Judged | None:
+    """The newest ranking there is."""
+    for task in reversed(job.tasks):
+        if task.helper == Role.JUDGE and (found := _done(job, task)):
+            return Judged.model_validate_json(found.text)
     return None
 
 
-class SimpleCoordinator:
+def _brief(job: JobView, contract: Contract, bring_back: str, **more: object) -> Brief:
+    return Brief.model_validate(
+        {
+            "goal": job.request,
+            "bring_back": bring_back,
+            "stop_when": "you have it or your tries run out",
+            "contract": contract.model_dump_json(),
+            **more,
+        }
+    )
+
+
+def _spec(kind: str, number: int, round_: int, brief: Brief, notes: Sequence[int] = ()) -> TaskSpec:
+    role = Role(kind)
+    key = f"{kind}-{number}-r{round_}"
+    return TaskSpec(key=key, helper=role, brief=brief, notes=tuple(notes))
+
+
+class Swarm:
     def __init__(self, brain: Brain, memory: Memory | None = None) -> None:
         self.brain = brain
         self.memory = memory
 
-    async def plan(self, job: JobView) -> Sequence[TaskSpec]:
-        remembered = await self._remember(job)
-        model = self.brain.model(job.id, Who.ORBIT)
-        needs = (
-            await model.ask(f"The job: {job.request}", Needs, system=instructions("orbit"))
-        ).value
-        if not needs.needs_facts:
-            return (_builder(job, remembered),)
-        brief = Brief(
-            goal=job.request,
-            bring_back="the facts, with links",
-            stop_when="you have them",
-            remembered=remembered,
+    async def plan(self, job: JobView) -> Sequence[TaskSpec] | Question:
+        plan = await self._write_contract(job, ())
+        if plan.question.strip() and not job.answers:
+            return Question(text=plan.question.strip()[:500])
+        scouts = self._how_many(job, Who.SCOUT, len(plan.questions) if plan.needs_web else 0)
+        if not scouts:
+            return self._builders(job, plan)
+        asked = plan.questions or [job.request]
+        return tuple(
+            _spec(
+                "scout",
+                n,
+                job.round + 1,
+                Brief(
+                    goal=job.request,
+                    bring_back="the facts, with links",
+                    stop_when="you have them",
+                    contract=plan.model_dump_json(),
+                    approach=asked[(n - 1) % len(asked)],
+                ),
+            )
+            for n in range(1, scouts + 1)
         )
-        return (TaskSpec(key="scout", helper=Role.SCOUT, brief=brief),)
 
-    async def after_round(self, job: JobView, findings: Sequence[Finding]) -> Sequence[TaskSpec]:
-        keys = {task.key for task in job.tasks}
-        if "build" not in keys:
-            facts = _result(job, "scout")
-            if facts is None:
+    async def after_round(
+        self, job: JobView, findings: Sequence[Finding]
+    ) -> Sequence[TaskSpec] | Question:
+        last = {task.helper for task in job.tasks if task.round == job.round}
+        if Role.SCOUT in last:
+            facts = _results(job, Role.SCOUT)
+            kept = Plan.model_validate_json(_latest(job, Role.SCOUT)[0].brief.contract)
+            plan = await self._write_contract(job, facts) if facts else kept
+            return self._builders(job, plan, [fact.id for fact in facts])
+        builders = _results(job, Role.BUILDER)
+        if Role.BUILDER in last:
+            if not builders:
                 return ()
-            scout = next(task for task in job.tasks if task.key == "scout")
-            return (_builder(job, scout.brief.remembered, (facts.id,)),)
-        built = _result(job, "build")
-        if "break" in keys or built is None:
-            return ()
-        # No memory for the Breaker: a lesson could carry the Builder's thinking to it.
-        brief = Brief(goal=job.request, bring_back="a verdict", stop_when="you have attacked it")
-        return (TaskSpec(key="break", helper=Role.BREAKER, brief=brief, notes=(built.id,)),)
+            fixing = any(task.brief.faults for task in _latest(job, Role.BUILDER))
+            return self._judge(job) if fixing else self._breakers(job, builders)
+        if Role.BREAKER in last:
+            return self._judge(job)
+        return self._fix(job)
 
     async def decide(self, job: JobView) -> Decision:
-        built, attacked = _result(job, "build"), _result(job, "break")
-        if built and attacked:
-            program = Built.model_validate_json(built.text)
-            verdict = Verdict.model_validate_json(attacked.text)
-            proof = f"{built.evidence}; {attacked.evidence}"
-            if verdict.held:
-                return Decision(next=Next.DONE, summary=f"{program.output.strip()}\n({proof})")
-            return Decision(
-                next=Next.FAILED, summary=f"the Breaker broke it: {verdict.output[:300]} ({proof})"
-            )
-        why = next((f"{t.key}: {t.why or 'failed'}" for t in job.tasks if t.state != "done"), "")
-        return Decision(next=Next.FAILED, summary=why or "nothing was built")
+        judged = _judged(job)
+        if judged is None:
+            why = next((t.why for t in job.tasks if t.why), "nothing was built")
+            return Decision(next=Next.FAILED, summary=why)
+        best = judged.ranked[0]
+        contract = Contract.model_validate_json(_latest(job, Role.JUDGE)[0].brief.contract)
+        said = [f"{best.name} passed {best.passed} of {best.total} cases: {contract.signature()}."]
+        said += [f"I chose: {contract.rules[n - 1]}" for n in contract.chosen]
+        if best.passed == best.total and best.total:
+            return Decision(next=Next.DONE, summary="\n".join(said))
+        said += [f"Still wrong: {f.case.given} gave {f.got}" for f in best.faults[:3]]
+        return Decision(next=Next.FAILED, summary="\n".join(said))
 
-    async def _remember(self, job: JobView) -> tuple[str, ...]:
-        if self.memory is None:
-            return ()
-        found = await self.memory.recall(job.request)
-        if found.off:
-            self.brain.store.job_event(job.id, "memory_off")
-            return ()
-        for record in found.records:
+    # The rounds
+
+    def _builders(self, job: JobView, plan: Plan, facts: Sequence[int] = ()) -> Sequence[TaskSpec]:
+        contract = plan.contract()
+        self.brain.store.job_event(job.id, "contract", text=contract.text())
+        for number in contract.chosen:
             self.brain.store.job_event(
-                job.id, "memory_used", memory=record.id, type=record.kind, text=record.text
+                job.id, "chose", rule=number, text=contract.rules[number - 1]
             )
+        count = self._how_many(job, Who.BUILDER, max(plan.builders, 1))
+        approaches = plan.approaches or [""]
         return tuple(
-            f"[{r.kind}, {'proven' if r.proven else 'only said'}] {r.text}" for r in found.records
+            _spec(
+                "builder",
+                n,
+                job.round + 1,
+                _brief(
+                    job, contract, "the function", approach=approaches[(n - 1) % len(approaches)]
+                ),
+                facts,
+            )
+            for n in range(1, count + 1)
         )
+
+    def _breakers(self, job: JobView, builders: Sequence[Finding]) -> Sequence[TaskSpec]:
+        contract = self._contract(job)
+        count = self._how_many(job, Who.BREAKER, 1)
+        best = sorted(builders, key=lambda f: -Built.model_validate_json(f.text).passed)
+        return tuple(
+            _spec(
+                "breaker",
+                n,
+                job.round + 1,
+                _brief(
+                    job,
+                    contract,
+                    "cases",
+                    approach=ANGLES[(n - 1) % len(ANGLES)] if count > 1 else "",
+                ),
+                # Each starts from a different program, so that all of them get read.
+                [f.id for f in best[n - 1 :] + best[: n - 1]],
+            )
+            for n in range(1, count + 1)
+        )
+
+    def _judge(self, job: JobView) -> Sequence[TaskSpec]:
+        judged = _judged(job)
+        carried: dict[str, object] = {}
+        if judged:
+            carried = {
+                "cases": Cases(cases=judged.cases).model_dump_json(),
+                "checked": judged.checked,
+            }
+        brief = _brief(job, self._contract(job), "a ranking", **carried)
+        # Breakers' cases from before a fix are already among the carried ones, less those dropped.
+        roles = (Role.BUILDER,) if judged else (Role.BUILDER, Role.BREAKER)
+        notes = [f.id for role in roles for f in _results(job, role)]
+        return (_spec("judge", 1, job.round + 1, brief, notes),)
+
+    def _fix(self, job: JobView) -> Sequence[TaskSpec]:
+        judged = _judged(job)
+        if judged is None or _latest(job, Role.JUDGE)[0].state != TaskState.DONE:
+            return ()
+        best = judged.ranked[0]
+        rounds = {t.round for t in job.tasks if t.helper == Role.BUILDER and t.brief.faults}
+        if best.passed == best.total or len(rounds) >= FIX_ROUNDS:
+            return ()
+        self.brain.store.job_event(job.id, "fixing", round=len(rounds) + 1, faults=len(best.faults))
+        contract = self._contract(job)
+        mine = {scored.name: scored for scored in judged.ranked}
+        first = [t for t in job.tasks if t.helper == Role.BUILDER and not t.brief.faults]
+        specs: list[TaskSpec] = []
+        for n, task in enumerate(first, 1):
+            own: Scored = mine.get(f"Builder {n}", best)
+            if not own.faults:
+                own = best
+            faults = "\n".join(
+                f"{contract.function}(**{f.case.given}) should {f.case.wanted()}, "
+                f"but gave {f.got} (rule {f.case.rule})"
+                for f in own.faults[:6]
+            )
+            brief = _brief(
+                job,
+                contract,
+                "the function",
+                approach=task.brief.approach,
+                start=own.program,
+                faults=faults,
+            )
+            specs.append(_spec("builder", n, job.round + 1, brief))
+        return tuple(specs)
+
+    # Parts
+
+    def _contract(self, job: JobView) -> Contract:
+        task = next(t for t in reversed(job.tasks) if t.helper == Role.BUILDER)
+        return Contract.model_validate_json(task.brief.contract)
+
+    def _how_many(self, job: JobView, who: Who, wanted: int) -> int:
+        allowed = self.brain.count(who)
+        if self.brain.always_all():
+            return allowed
+        using = min(wanted, allowed)
+        if 0 < using < allowed:
+            self.brain.store.job_event(job.id, "fewer", role=who, using=using, allowed=allowed)
+        return using
+
+    async def _write_contract(self, job: JobView, facts: Sequence[Finding]) -> Plan:
+        parts = [f"The job: {job.request}"]
+        parts += [f"You asked: {a.question}\nThe owner said: {a.answer}" for a in job.answers]
+        for fact in facts:
+            parts.append(as_data("found by Scout", Facts.model_validate_json(fact.text).facts))
+        parts.append(
+            f"Scouts allowed: {self.brain.count(Who.SCOUT)}. "
+            f"Builders allowed: {self.brain.count(Who.BUILDER)}."
+        )
+        if self.brain.always_all():
+            parts.append("All of them will be used: give that many questions and approaches.")
+        model = self.brain.model(job.id, Who.ORBIT)
+        return (await model.ask("\n\n".join(parts), Plan, system=instructions("orbit"))).value

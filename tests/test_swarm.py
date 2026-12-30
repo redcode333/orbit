@@ -1,0 +1,261 @@
+"""The real coordinator and helpers, with a scripted model and programs that really run."""
+
+import asyncio
+import json
+from collections.abc import AsyncGenerator
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from orbit.brain.brain import Brain
+from orbit.brain.provider import Ask, ProviderError, Raw, Source
+from orbit.config import Limits
+from orbit.engine import Engine
+from orbit.helpers.breaker import Breaker
+from orbit.helpers.builder import Builder
+from orbit.helpers.coordinator import Swarm
+from orbit.helpers.judge import Judge
+from orbit.helpers.scout import Scout
+from orbit.models import JobView, Role
+from orbit.states import JobState
+
+from .fake_model import FakeProvider
+from .local_lab import LocalLab
+from .scripted import reach, until
+
+GOOD = """def split(total, people):
+    if people <= 0 or total < 0:
+        raise ValueError
+    return total / people
+"""
+# Right on the examples, wrong when the total is negative.
+WEAK = "def split(total, people):\n    return total / people if people else {}['x']"
+THOUGHT = "trust-me-it-is-fine"
+
+
+def case(total: float, people: int, expected: float | None, rule: int = 1) -> dict[str, Any]:
+    return {
+        "input_json": json.dumps({"total": total, "people": people}),
+        "error": expected is None,
+        "expected_json": "" if expected is None else json.dumps(expected),
+        "rule": rule,
+    }
+
+
+def plan(**more: object) -> str:
+    base: dict[str, object] = {
+        "question": "",
+        "needs_web": False,
+        "questions": ["what is usual?", "what about tips?"],
+        "function": "split",
+        "inputs": [
+            {"name": "total", "type": "number", "meaning": "the bill"},
+            {"name": "people", "type": "integer", "meaning": "how many"},
+        ],
+        "output": "what each pays",
+        "rules": ["Everyone pays an equal share.", "No people or a negative total is impossible."],
+        "chosen": [2],
+        "examples": [case(10, 2, 5), case(9, 0, None, 2)],
+        "builders": 5,
+        "approaches": ["directly", "with decimals"],
+    }
+    return json.dumps(base | more)
+
+
+class Script:
+    """Answers by who is asking, since helpers run at the same time."""
+
+    plan: str
+    programs: list[str]
+
+    def __init__(self) -> None:
+        self.plan = plan()
+        self.programs = [GOOD]
+        self.fixed = GOOD
+        self.cases = [case(12, 3, 4)]
+        self.confirm: dict[str, float | None] = {}
+        self.search: Raw | Exception = ProviderError("quota")
+
+    def __call__(self, ask: Ask) -> str:
+        system, prompt = ask.system, ask.prompt
+        if "checking test cases" in system:
+            rulings: list[dict[str, object]] = []
+            for line in prompt.split("The calls:\n")[1].splitlines():
+                number, call = line.split(". ", 1)
+                given = call.split("(**")[1].rstrip(")")
+                wanted = self.confirm.get(given)
+                rulings.append(
+                    {
+                        "number": int(number),
+                        "rule_applies": given in self.confirm,
+                        "error": wanted is None,
+                        "expected_json": "" if wanted is None else json.dumps(wanted),
+                    }
+                )
+            return json.dumps({"rulings": rulings})
+        if "You are Orbit" in system:
+            return self.plan
+        if "You are Breaker" in system:
+            return json.dumps({"cases": self.cases})
+        fixing = "gets wrong" in prompt
+        program = self.fixed if fixing else self.programs[0]
+        if not fixing and len(self.programs) > 1:
+            program = self.programs.pop(0)
+        return json.dumps({"program": program, "changed": THOUGHT})
+
+
+class Model(FakeProvider):
+    def __init__(self, script: Script) -> None:
+        super().__init__()
+        self.script = script
+        self.otherwise = script
+
+    async def send(self, ask: Ask) -> Raw:
+        if ask.search:
+            self.asked.append(ask)
+            if isinstance(self.script.search, Exception):
+                raise self.script.search
+            return self.script.search
+        return await super().send(ask)
+
+
+class World:
+    def __init__(self, folder: Path) -> None:
+        self.script = Script()
+        self.model = Model(self.script)
+        roomy = {"at_once": 20, "per_minute": 1000}
+        models = {"gemini-3.8-flash": roomy, "gemini-3.5-flash-lite": roomy}
+        self.brain = Brain(self.model, Limits.model_validate({"models": models}))
+        self.lab = LocalLab()
+        limits = Limits(max_running_helpers=20, max_running_per_job=14, rounds_per_job=10)
+        self.engine = Engine(
+            folder / "o.db",
+            Swarm(self.brain),
+            {
+                Role.SCOUT: Scout(self.brain),
+                Role.BUILDER: Builder(self.brain),
+                Role.BREAKER: Breaker(self.brain),
+                Role.JUDGE: Judge(self.brain),
+            },
+            limits,
+            self.lab,
+            self.brain,
+        )
+
+    async def finish(self, request: str = "split a bill") -> JobView:
+        job_id = self.engine.submit(request).id
+        return await reach(self.engine, job_id, JobState.DONE, JobState.FAILED)
+
+    def told(self, kind: str) -> list[dict[str, Any]]:
+        return [dict(e.data) for e in self.engine.events() if e.kind == kind]
+
+    def prompts(self, who: str) -> list[str]:
+        return [a.prompt for a in self.model.asked if who in a.system]
+
+
+@pytest.fixture
+async def world(tmp_path: Path) -> AsyncGenerator[World]:
+    made = World(tmp_path)
+    yield made
+    await made.engine.close()
+
+
+def judged(job: JobView) -> dict[str, Any]:
+    return json.loads([t for t in job.tasks if t.helper == Role.JUDGE][-1].result or "")
+
+
+async def test_five_builders_work_at_once_each_in_its_own_copy(world: World) -> None:
+    job = await world.finish()
+    assert job.state == JobState.DONE, job.why
+    names = {t["name"] for t in world.told("task_added")}
+    assert {f"Builder {n}" for n in range(1, 6)} <= names
+    assert world.lab.most_open >= 5 and not world.lab.open
+    assert "I chose: No people" in (job.summary or "")
+
+
+async def test_a_small_job_uses_fewer_and_says_so(world: World) -> None:
+    world.script.plan = plan(builders=1)
+    job = await world.finish()
+    assert [t.helper for t in job.tasks].count(Role.BUILDER) == 1
+    assert world.told("fewer") == [{"role": "builder", "using": 1, "allowed": 5}]
+
+
+async def test_always_use_all(world: World) -> None:
+    world.brain.option("always_all", "1")
+    world.script.plan = plan(builders=1)
+    job = await world.finish()
+    roles = [t.helper for t in job.tasks]
+    assert (roles.count(Role.SCOUT), roles.count(Role.BUILDER)) == (2, 5)
+    # Both searches failed for lack of quota, and the job went on.
+    assert job.state == JobState.DONE and not world.told("fewer")
+
+
+async def test_scouts_get_different_questions_and_their_facts_reach_the_contract(
+    world: World,
+) -> None:
+    world.script.plan = plan(needs_web=True, builders=1)
+    world.script.search = Raw(text="VAT is 5%", sources=(Source(url="https://example.org"),))
+    job = await world.finish()
+    searched = sorted(a.prompt for a in world.model.asked if a.search)
+    assert searched == ["what about tips?", "what is usual?"]
+    assert "VAT is 5%" in world.prompts("You are Orbit")[1]
+    assert job.state == JobState.DONE
+
+
+async def test_a_real_fault_goes_back_to_the_builders_and_is_tested_again(world: World) -> None:
+    world.script.plan = plan(builders=2)
+    world.script.programs = [WEAK]
+    world.script.cases = [case(-6, 2, None, 2)]
+    world.script.confirm = {'{"people": 2, "total": -6}': None}
+    job = await world.finish()
+    assert job.state == JobState.DONE, job.why
+    assert world.told("fixing") == [{"round": 1, "faults": 1}]
+    fix = [p for p in world.prompts("You are Builder") if "gets wrong" in p]
+    assert len(fix) == 2 and "should raise ValueError, but gave -3.0" in fix[0]
+    assert judged(job)["ranked"][0]["passed"] == 3
+
+
+async def test_a_case_no_rule_supports_does_not_count(world: World) -> None:
+    world.script.plan = plan(builders=1)
+    world.script.cases = [case(10, 4, 3.0)]
+    job = await world.finish()
+    assert job.state == JobState.DONE and judged(job)["dropped"] == 1
+    assert not world.told("fixing")
+
+
+async def test_three_rounds_of_fixing_then_it_fails(world: World) -> None:
+    world.script.plan = plan(builders=1)
+    world.script.programs = [WEAK]
+    world.script.fixed = WEAK
+    world.script.cases = [case(-6, 2, None, 2)]
+    world.script.confirm = {'{"people": 2, "total": -6}': None}
+    job = await world.finish()
+    assert job.state == JobState.FAILED
+    assert [f["round"] for f in world.told("fixing")] == [1, 2, 3]
+    assert "Still wrong" in (job.why or "")
+
+
+async def test_nothing_a_builder_thought_reaches_the_breaker(world: World) -> None:
+    world.script.programs = [f'"""{THOUGHT}"""\n{GOOD}  # {THOUGHT}']
+    await world.finish()
+    (asked,) = world.prompts("You are Breaker")
+    assert THOUGHT not in asked and "def split" in asked
+
+
+async def test_an_important_doubt_is_asked_once(world: World) -> None:
+    world.script.plan = plan(question="In pounds or dollars?", builders=1)
+    job_id = world.engine.submit("split a bill").id
+    await reach(world.engine, job_id, JobState.QUESTION)
+    world.engine.answer(job_id, "pounds")
+    job = await reach(world.engine, job_id, JobState.DONE, JobState.FAILED)
+    assert job.state == JobState.DONE
+    assert "The owner said: pounds" in world.prompts("You are Orbit")[1]
+    assert [a.answer for a in job.answers] == ["pounds"]
+
+
+async def test_cancelling_leaves_no_copy(world: World) -> None:
+    job_id = world.engine.submit("x").id
+    await until(lambda: bool(world.lab.open))
+    await world.engine.stop(job_id)
+    await asyncio.wait_for(until(lambda: not world.lab.open), 5)

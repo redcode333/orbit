@@ -10,7 +10,7 @@ from orbit.engine import Engine
 from orbit.interfaces import Helper, Tools
 from orbit.lab.lab import Lab
 from orbit.models import Done, Finding, Outcome, Role, Task
-from orbit.states import JobState, TaskState
+from orbit.states import JobState
 
 from .fake_cloud import FakeCloud
 from .scripted import Script, Scripted, one_round, reach, spec, succeed, until
@@ -57,16 +57,6 @@ async def test_builder_and_breaker_can_use_a_copy(tmp_path: Path, lab: Lab, role
         assert event.job_id == job.id and event.data["helper"] == role
         assert str(event.data["sprite"]).startswith("lab2-orbit-copy-")
         assert isinstance(event.data["seconds"], float)
-    await engine.close()
-
-
-async def test_scout_cannot_open_a_copy(tmp_path: Path, cloud: FakeCloud, lab: Lab) -> None:
-    engine = engine_with(tmp_path / "o.db", lab, use_a_copy, Role.SCOUT)
-    job = await reach(engine, engine.submit("x").id, JobState.WAITING_FOR_YOU)
-    assert job.tasks[0].state == TaskState.FAILED
-    assert "scout cannot open copies" in (job.tasks[0].why or "")
-    assert not [e for e in engine.events() if e.kind.startswith("copy_")]
-    assert all(op != "run" for _, op in cloud.operations)
     await engine.close()
 
 

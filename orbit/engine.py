@@ -2,7 +2,8 @@
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator, Awaitable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
+from functools import partial
 from pathlib import Path
 
 from orbit.brain.brain import Brain
@@ -11,7 +12,7 @@ from orbit.db import Database
 from orbit.events import follow
 from orbit.interfaces import Coordinator, Helper, Lab, Learner
 from orbit.lock import FileLock
-from orbit.models import Event, Failed, FindingKind, JobView, Next, Role
+from orbit.models import Event, Failed, FindingKind, JobView, Next, Question, Role, TaskSpec
 from orbit.runner import HelperRun, clean, run_task
 from orbit.slots import FairSlots
 from orbit.states import FINISHED_TASKS, JobState, TaskState
@@ -162,20 +163,37 @@ class Engine:
         except BaseException as error:
             raise CoordinatorFailed(f"{type(error).__name__}: {error}") from error
 
+    async def _after(self, rounds: int, view: JobView) -> Sequence[TaskSpec] | Question:
+        keys = {task.id for task in view.tasks if task.round == rounds}
+        found = tuple(f for f in view.findings if f.task_id in keys)
+        return await self.coordinator.after_round(view, found)
+
+    async def _plan(
+        self, job_id: str, step: Callable[[JobView], Awaitable[Sequence[TaskSpec] | Question]]
+    ) -> Sequence[TaskSpec]:
+        """One coordinator step, asking the owner as often as it wants to."""
+        while True:
+            planned = await self._ask(step(for_coordinator(self.job(job_id))))
+            if not isinstance(planned, Question):
+                return planned
+            state = self._store.state(job_id)
+            wake = self._wake[job_id]
+            wake.clear()
+            self._store.ask_owner(job_id, planned.text)
+            await wake.wait()
+            self._store.move_job(job_id, state)
+
     async def _drive(self, job_id: str) -> None:
         try:
             self._store.move_job(job_id, JobState.PLANNING)
-            specs = await self._ask(self.coordinator.plan(for_coordinator(self.job(job_id))))
+            specs = await self._plan(job_id, self.coordinator.plan)
             rounds = 0
             while specs and rounds < self.limits.rounds_per_job:
                 self._store.add_tasks(job_id, specs)
                 rounds += 1
                 await self._run_round(job_id)
                 self._store.move_job(job_id, JobState.CHECKING)
-                view = for_coordinator(self.job(job_id))
-                keys = {task.id for task in view.tasks if task.round == rounds}
-                found = tuple(f for f in view.findings if f.task_id in keys)
-                specs = await self._ask(self.coordinator.after_round(view, found))
+                specs = await self._plan(job_id, partial(self._after, rounds))
             if not rounds:
                 self._store.move_job(job_id, JobState.CHECKING)
             final = for_coordinator(self.job(job_id))

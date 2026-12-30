@@ -1,4 +1,4 @@
-"""Scout searches the web and returns facts with their links. It writes no code."""
+"""Scout searches the web for one question and returns facts with their links."""
 
 from collections.abc import Sequence
 
@@ -15,9 +15,11 @@ class Scout:
         self.brain = brain
 
     async def run(self, task: Task, notes: Sequence[Finding], tools: Tools) -> Outcome:
-        await tools.progress("searching the web")
         model = self.brain.model(task.job_id, Who.SCOUT)
-        reply = await model.search(task.brief.goal, system=instructions("scout"))
+        question = task.brief.approach or task.brief.goal
+        async with tools.copy("search"):
+            await tools.progress(f"searching the web: {question}")
+            reply = await model.search(question, system=instructions("scout"))
         if not reply.sources:
             return Failed(why="the search gave no links, so nothing can be trusted")
         facts = Facts(facts=reply.value, sources=reply.sources)

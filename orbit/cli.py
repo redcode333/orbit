@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 import logging
+import sys
 from pathlib import Path
 
 import httpx
@@ -19,6 +20,13 @@ from orbit.memory.record import MemoryDown
 
 def say(text: str) -> None:
     print(text, flush=True)
+
+
+async def typed() -> str | None:
+    """The owner's answer from the terminal, if there is one to type it."""
+    if not sys.stdin.isatty():
+        return None
+    return (await asyncio.to_thread(input, "your answer> ")).strip() or None
 
 
 async def connectors(folder: Path) -> bool:
@@ -65,7 +73,7 @@ def main() -> None:
             asyncio.run(serve(folder, args.port, args.local_memory, say))
         elif args.command == "ask":
             url = f"http://127.0.0.1:{args.port}"
-            asyncio.run(ask(url, owner_key(folder), args.request, say))
+            asyncio.run(ask(url, owner_key(folder), args.request, say, typed))
         elif not asyncio.run(connectors(folder)):
             raise SystemExit(1)
     except httpx.ConnectError:

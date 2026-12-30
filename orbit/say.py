@@ -11,8 +11,8 @@ def _plain(value: object) -> str:
 
 def in_words(event: Event) -> str:
     data = {name: _plain(value) for name, value in event.data.items() if value is not None}
-    who = data.get("helper") or data.get("role") or "Orbit"
-    who = who.capitalize()
+    who = data.get("name") or data.get("helper") or data.get("role") or "Orbit"
+    who = who[:1].upper() + who[1:]
     state, text = data.get("state", ""), data.get("text", "")
     match event.kind:
         case "job_created":
@@ -41,6 +41,20 @@ def in_words(event: Event) -> str:
             said = f"waiting for the AI{wait}"
         case "model_switched":
             said = f"switched to {data['model']} because {data['instead_of']} is busy"
+        case "contract":
+            said = f"contract: {text}"
+        case "chose":
+            said = f"you did not say, so I chose rule {data.get('rule')}: {text}"
+        case "fewer":
+            said = (
+                f"a small job: using {data.get('using')} of {data.get('allowed')} "
+                f"{data.get('role')}s"
+            )
+        case "fixing":
+            said = (
+                f"{data.get('faults')} cases failed, back to the builders, "
+                f"round {data.get('round')}"
+            )
         case "memory_used":
             said = f"remembered ({data.get('type')}): {text}"
         case "memory_saved":

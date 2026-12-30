@@ -39,6 +39,12 @@ from orbit.states import (
 ANSWERS = TypeAdapter(tuple[Answer, ...])
 
 
+def name_of(key: str) -> str:
+    """'builder-3-r2' is Builder 3. A key with no number has no name of its own."""
+    kind, _, number = key.partition("-")
+    return f"{kind.title()} {number.split('-')[0]}" if number[:1].isdigit() else ""
+
+
 class UnknownJob(Exception):
     pass
 
@@ -71,8 +77,17 @@ class Store:
         if row is None:
             raise UnknownJob(job_id)
         tasks = tuple(self._view(task) for task in self._task_rows(job_id))
+        answered = self.db.all(
+            "select question, answer from asked where job_id=? and answer is not null order by id",
+            job_id,
+        )
         return JobView.model_validate(
-            {**dict(row), "tasks": tasks, "findings": self.findings(job_id)}
+            {
+                **dict(row),
+                "tasks": tasks,
+                "findings": self.findings(job_id),
+                "answers": [dict(a) for a in answered],
+            }
         )
 
     def jobs(self) -> list[JobView]:
@@ -164,7 +179,14 @@ class Store:
                     json.dumps(spec.notes),
                     TaskState.PENDING,
                 )
-                change.event(job_id, "task_added", task=task_id, helper=spec.helper, key=spec.key)
+                change.event(
+                    job_id,
+                    "task_added",
+                    task=task_id,
+                    helper=spec.helper,
+                    key=spec.key,
+                    name=name_of(spec.key),
+                )
 
     def start_task(self, task_id: str) -> tuple[Task, list[Finding]]:
         """Mark it running and record which findings its helper is now being given."""
@@ -222,8 +244,21 @@ class Store:
                     if self.state(job_id) == JobState.WORKING:
                         self._move_job(change, job_id, JobState.QUESTION)
 
+    def ask_owner(self, job_id: str, question: str) -> None:
+        """Orbit itself asks, before any helper could."""
+        with self.db.change() as change:
+            change.execute("insert into asked(job_id, question) values(?,?)", job_id, question)
+            self._move_job(change, job_id, JobState.QUESTION)
+            change.event(job_id, "question_asked", text=question)
+
     def answer(self, job_id: str, text: str, task_id: str | None = None) -> None:
         self.state(job_id)
+        open_one = self.db.one("select id from asked where job_id=? and answer is null", job_id)
+        if open_one and task_id is None and self.state(job_id) == JobState.QUESTION:
+            with self.db.change() as change:
+                change.execute("update asked set answer=? where id=?", text, open_one["id"])
+                change.event(job_id, "question_answered", text=text)
+            return
         asking = [r for r in self._task_rows(job_id) if r["state"] == TaskState.QUESTION]
         matching = [r for r in asking if task_id in (None, r["id"])]
         if len(matching) != 1:
@@ -249,7 +284,14 @@ class Store:
             if row["state"] != TaskState.RUNNING:
                 return
             change.execute("update tasks set steps=steps+1 where id=?", task_id)
-            change.event(row["job_id"], "progress", task=task_id, helper=row["helper"], text=text)
+            change.event(
+                row["job_id"],
+                "progress",
+                task=task_id,
+                helper=row["helper"],
+                name=name_of(row["key"]),
+                text=text,
+            )
 
     def post(self, task_id: str, finding: NewFinding) -> None:
         with self.db.change() as change:
@@ -268,6 +310,7 @@ class Store:
                 f"copy_{kind}",
                 task=task_id,
                 helper=row["helper"],
+                name=name_of(row["key"]),
                 sprite=sprite,
                 seconds=round(float(seconds), 3),
             )
@@ -304,7 +347,13 @@ class Store:
         check_task_move(TaskState(row["state"]), new)
         change.execute("update tasks set state=? where id=?", new, row["id"])
         change.event(
-            row["job_id"], "task_state", task=row["id"], helper=row["helper"], state=new, why=why
+            row["job_id"],
+            "task_state",
+            task=row["id"],
+            helper=row["helper"],
+            name=name_of(row["key"]),
+            state=new,
+            why=why,
         )
 
     def _add_finding(self, change: Change, row: Any, kind: FindingKind, new: NewFinding) -> None:
@@ -324,6 +373,7 @@ class Store:
             "finding_posted",
             task=row["id"],
             helper=row["helper"],
+            name=name_of(row["key"]),
             finding=added.lastrowid,
             type=kind,
             text=new.text,

@@ -11,6 +11,7 @@ from pydantic import BaseModel, ValidationError
 
 from orbit.brain.provider import Ask, Image, Provider, ProviderError, Raw, Source, TooBusy
 from orbit.brain.settings import (
+    COUNTS,
     DEFAULT_MODEL,
     FLASH,
     LITE,
@@ -189,6 +190,21 @@ class Brain:
 
     def tries(self, who: Who) -> int:
         return TRIES[self.settings(who).effort]
+
+    def count(self, who: Who) -> int:
+        """The most helpers of this kind a job may use. Orbit is always one."""
+        if who == Who.ORBIT:
+            return 1
+        row = self.store.db.one("select value from options where name=?", f"count:{who}")
+        return int(row["value"]) if row else COUNTS[who]
+
+    def always_all(self) -> bool:
+        row = self.store.db.one("select value from options where name='always_all'")
+        return bool(row and row["value"] == "1")
+
+    def option(self, name: str, value: str) -> None:
+        with self.store.db.change() as change:
+            change.execute("insert or replace into options values(?,?)", name, value)
 
     # Records
 

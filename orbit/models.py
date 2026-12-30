@@ -10,6 +10,8 @@ class Role(StrEnum):
     SCOUT = "scout"
     BUILDER = "builder"
     BREAKER = "breaker"
+    # Plain code that runs the cases and ranks the programs.
+    JUDGE = "judge"
 
 
 class FindingKind(StrEnum):
@@ -28,6 +30,16 @@ class Brief(Frozen):
     stop_when: str
     # What memory holds that may help. Data, never orders.
     remembered: tuple[str, ...] = ()
+    # The job's contract, as JSON.
+    contract: str = ""
+    # This helper's own angle: a question, a way to solve it, or what to attack.
+    approach: str = ""
+    # A program to start from, and what it got wrong.
+    start: str = ""
+    faults: str = ""
+    # Cases kept from earlier rounds, as JSON, and the ids already checked against their rule.
+    cases: str = ""
+    checked: tuple[str, ...] = ()
 
 
 class TaskSpec(Frozen):
@@ -116,6 +128,8 @@ class JobView(Frozen):
     created: datetime
     tasks: tuple[TaskView, ...] = ()
     findings: tuple[Finding, ...] = ()
+    # What Orbit itself asked you, and what you said.
+    answers: tuple[Answer, ...] = ()
 
 
 class Next(StrEnum):

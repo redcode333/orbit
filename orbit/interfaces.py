@@ -6,7 +6,16 @@ from contextlib import AbstractAsyncContextManager
 from typing import Protocol
 
 from orbit.lab.report import Report
-from orbit.models import Decision, Finding, JobView, NewFinding, Outcome, Task, TaskSpec
+from orbit.models import (
+    Decision,
+    Finding,
+    JobView,
+    NewFinding,
+    Outcome,
+    Question,
+    Task,
+    TaskSpec,
+)
 
 
 class SealedCopy(Protocol):
@@ -38,7 +47,7 @@ class Tools(Protocol):
     async def post(self, finding: NewFinding) -> None: ...
 
     def copy(self, purpose: str) -> AbstractAsyncContextManager[SealedCopy]:
-        """A sealed copy, deleted when the block ends. Scout has none."""
+        """A sealed copy of this helper's own, deleted when the block ends."""
         ...
 
 
@@ -51,10 +60,15 @@ class Learner(Protocol):
 
 
 class Coordinator(Protocol):
-    async def plan(self, job: JobView) -> Sequence[TaskSpec]: ...
+    async def plan(self, job: JobView) -> Sequence[TaskSpec] | Question: ...
 
-    async def after_round(self, job: JobView, findings: Sequence[Finding]) -> Sequence[TaskSpec]:
-        """Return the next round's tasks, or nothing when the job is ready to be decided."""
+    async def after_round(
+        self, job: JobView, findings: Sequence[Finding]
+    ) -> Sequence[TaskSpec] | Question:
+        """Return the next round's tasks, or nothing when the job is ready to be decided.
+
+        A question goes to the owner, and the same step is called again with the answer.
+        """
         ...
 
     async def decide(self, job: JobView) -> Decision: ...

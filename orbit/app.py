@@ -20,7 +20,8 @@ from orbit.config import Limits, load_limits
 from orbit.engine import Engine
 from orbit.helpers.breaker import Breaker
 from orbit.helpers.builder import Builder
-from orbit.helpers.coordinator import SimpleCoordinator
+from orbit.helpers.coordinator import Swarm
+from orbit.helpers.judge import Judge
 from orbit.helpers.learner import Learner
 from orbit.helpers.scout import Scout
 from orbit.identity import owner_id
@@ -93,11 +94,12 @@ async def running(
         try:
             engine = Engine(
                 database,
-                SimpleCoordinator(brain, memory),
+                Swarm(brain, memory),
                 {
                     Role.SCOUT: Scout(brain),
                     Role.BUILDER: Builder(brain),
                     Role.BREAKER: Breaker(brain),
+                    Role.JUDGE: Judge(brain),
                 },
                 limits,
                 lab,

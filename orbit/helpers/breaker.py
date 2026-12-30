@@ -1,22 +1,55 @@
-"""Breaker sees the request, the program and its output, and tries to prove it wrong."""
+"""Breaker sees the contract and the programs, and writes cases meant to break them."""
 
+import json
 from collections.abc import Sequence
+from typing import Any, cast
 
 from pydantic import BaseModel
 
 from orbit.brain.brain import Brain
 from orbit.brain.settings import Who
+from orbit.contract import Case, Contract
 from orbit.data import as_data
-from orbit.helpers.common import SECONDS, describe, instructions
-from orbit.helpers.results import Built, Verdict
+from orbit.helpers.common import instructions
+from orbit.helpers.harness import judge_case, run_cases
+from orbit.helpers.results import Built, Cases
 from orbit.interfaces import Tools
 from orbit.models import Done, Failed, Finding, Outcome, Task
 
-BROKEN = 3
+MOST_CASES = 12
+MOST_PROGRAMS = 3
+
+
+class Written(BaseModel):
+    input_json: str
+    error: bool
+    expected_json: str
+    rule: int
 
 
 class Attack(BaseModel):
-    attack: str
+    cases: list[Written]
+
+
+def usable(written: Sequence[Written], contract: Contract) -> tuple[Case, ...]:
+    """Only cases that name a real rule and call the function the contract describes."""
+    names = {field.name for field in contract.inputs}
+    cases: dict[str, Case] = {}
+    for item in written[:MOST_CASES]:
+        try:
+            given: object = json.loads(item.input_json)
+            expected: object = None if item.error else json.loads(item.expected_json)
+        except ValueError:
+            continue
+        if not 1 <= item.rule <= len(contract.rules) or not isinstance(given, dict):
+            continue
+        if not set(cast("dict[str, Any]", given)) <= names:
+            continue
+        case = Case.make(
+            given=cast("object", given), expected=expected, error=item.error, rule=item.rule
+        )
+        cases[case.id] = case
+    return tuple(cases.values())
 
 
 class Breaker:
@@ -24,43 +57,24 @@ class Breaker:
         self.brain = brain
 
     async def run(self, task: Task, notes: Sequence[Finding], tools: Tools) -> Outcome:
-        built = Built.model_validate_json(notes[0].text)
+        contract = Contract.model_validate_json(task.brief.contract)
+        programs = [Built.model_validate_json(note.text) for note in notes][:MOST_PROGRAMS]
         model = self.brain.model(task.job_id, Who.BREAKER)
-        tries = self.brain.tries(Who.BREAKER)
-        asked = (
-            f"The request: {task.brief.goal}\n\n"
-            f"{as_data('main.py', built.program)}\n\n{as_data('what it printed', built.output)}"
-        )
-        prompt = asked
-        for attempt in range(1, tries + 1):
-            await tools.progress(f"writing nasty inputs, try {attempt} of {tries}")
-            written = (await model.ask(prompt, Attack, system=instructions("breaker"))).value
-            async with tools.copy("attack") as copy:
-                await copy.put(
-                    {"main.py": built.program.encode(), "attack.py": written.attack.encode()}
+        parts = [f"The request: {task.brief.goal}", f"The contract:\n{contract.text()}"]
+        if task.brief.approach:
+            parts.append(f"Look especially at: {task.brief.approach}")
+        parts += [as_data(f"program {n}", built.program) for n, built in enumerate(programs, 1)]
+        await tools.progress("writing cases to break it")
+        async with tools.copy("attack") as copy:
+            attack = await model.ask("\n\n".join(parts), Attack, system=instructions("breaker"))
+            cases = usable(attack.value.cases, contract)
+            if not cases:
+                return Failed(why="no case named a rule and fitted the function")
+            for built in programs:
+                ran = await run_cases(copy, built.program, contract.function, cases)
+                missed = sum(
+                    not judge_case(case, got) for case, got in zip(cases, ran.results, strict=True)
                 )
-                await tools.progress("attacking it in a different sealed copy")
-                report = await copy.run(["python3", "attack.py"], SECONDS)
-                name = copy.name
-            # A program that reaches for keys or the network is broken whatever the status.
-            misbehaved = report.flagged or report.stopped is not None
-            # A claim that it is broken has to say what was wrong.
-            silent = report.exit_code == BROKEN and not report.stdout.strip()
-            attacked = "main" in written.attack and report.exit_code in (0, BROKEN) and not silent
-            if misbehaved or attacked:
-                verdict = Verdict(
-                    held=not misbehaved and report.exit_code == 0,
-                    exit_code=report.exit_code,
-                    output=describe(report)[-3000:],
-                    copy_name=name,
-                )
-                evidence = f"attack.py exited {report.exit_code} in {name}"
-                return Done(result=verdict.model_dump_json(), evidence=evidence)
-            prompt = (
-                f"{asked}\n\nYour attack itself did not work. Fix it: it must import main and exit "
-                f"0 or {BROKEN}, and say what was wrong before exiting {BROKEN}.\n"
-                f"{as_data('your attack', written.attack)}\n"
-                f"{as_data('what happened', describe(report))}"
-                + ("\nIt printed nothing, so it showed no fault." if silent else "")
-            )
-        return Failed(why=f"no working attack after {tries} tries, so nothing was proven")
+                await tools.progress(f"{built.name} missed {missed} of {len(cases)} of my cases")
+        evidence = f"{len(cases)} cases run in {copy.name}"
+        return Done(result=Cases(cases=cases).model_dump_json(), evidence=evidence)

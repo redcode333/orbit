@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 
 from orbit.config import Limits
 from orbit.interfaces import Helper, Lab, SealedCopy
-from orbit.models import Done, Failed, Finding, NewFinding, Outcome, Question, Role, Task
+from orbit.models import Done, Failed, Finding, NewFinding, Outcome, Question, Task
 from orbit.slots import FairSlots
 from orbit.store import Store
 
@@ -49,8 +49,6 @@ class HelperRun:
 
     @asynccontextmanager
     async def copy(self, purpose: str) -> AsyncGenerator[SealedCopy]:
-        if self._task.helper == Role.SCOUT:
-            raise NoCopies("scout cannot open copies")
         if self._lab is None:
             raise NoCopies("no sealed copies are connected")
         self._step()

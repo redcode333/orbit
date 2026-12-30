@@ -17,6 +17,8 @@ class FakeProvider:
         self.running = 0
         self.most_running = 0
         self.broken: Exception | None = None
+        # Used when the script has run out.
+        self.otherwise: Answer = "{}"
 
     async def models(self) -> list[str]:
         if self.broken:
@@ -34,7 +36,7 @@ class FakeProvider:
             raise
         finally:
             self.running -= 1
-        answer = self.answers.pop(0) if self.answers else "{}"
+        answer = self.answers.pop(0) if self.answers else self.otherwise
         if isinstance(answer, Exception):
             raise answer
         if isinstance(answer, Raw):

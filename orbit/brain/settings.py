@@ -24,6 +24,8 @@ TRIES = {Effort.QUICK: 1, Effort.CAREFUL: 3, Effort.DEEP: 5}
 
 FLASH = "gemini-3.8-flash"
 LITE = "gemini-3.5-flash-lite"
+COUNTS = {Who.SCOUT: 2, Who.BUILDER: 5, Who.BREAKER: 1}
+MOST_OF_A_KIND = 6
 DEFAULT_MODEL = {Who.ORBIT: FLASH, Who.BUILDER: FLASH, Who.SCOUT: LITE, Who.BREAKER: LITE}
 
 

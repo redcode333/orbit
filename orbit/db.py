@@ -33,6 +33,9 @@ create table if not exists receipts(
 create table if not exists events(
   id integer primary key autoincrement, job_id text not null, kind text not null,
   data text not null, time text not null);
+create table if not exists asked(
+  id integer primary key autoincrement, job_id text not null, question text not null, answer text);
+create table if not exists options(name text primary key, value text not null);
 create table if not exists settings(
   role text primary key, model text not null, effort text not null);
 create table if not exists model_calls(
