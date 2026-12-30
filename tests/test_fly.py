@@ -1,5 +1,4 @@
 import json
-from collections.abc import Callable
 
 import httpx
 import pytest
@@ -112,23 +111,22 @@ async def test_the_token_never_shows_in_an_error() -> None:
     assert caught.value.__cause__ is None and caught.value.__context__ is None
 
 
-Call = Callable[[FlyClient], object]
-
-
 @pytest.mark.parametrize(
-    "call",
+    ("method", "args"),
     [
-        lambda c: c.delete("orbit"),
-        lambda c: c.create("lab-orbit-golden"),
-        lambda c: c.run("orbit", ["true"], 5),
-        lambda c: c.write("lab-orbit-golden", "/tmp/x", b""),
-        lambda c: c.seal("orbit"),
-        lambda c: c.fork("lab-orbit-golden", "sealed", "lab2-orbit-a"),
-        lambda c: c.fork("lab2-orbit-golden", "sealed", "orbit-copy"),
+        ("delete", ("orbit",)),
+        ("create", ("lab-orbit-golden",)),
+        ("run", ("orbit", ["true"], 5)),
+        ("write", ("lab-orbit-golden", "/tmp/x", b"")),
+        ("seal", ("orbit",)),
+        ("fork", ("lab-orbit-golden", "sealed", "lab2-orbit-a")),
+        ("fork", ("lab2-orbit-golden", "sealed", "orbit-copy")),
     ],
 )
-async def test_a_sprite_outside_the_prefix_is_never_touched(call: Call) -> None:
+async def test_a_sprite_outside_the_prefix_is_never_touched(
+    method: str, args: tuple[object, ...]
+) -> None:
     server = Server()
     with pytest.raises(FlyError, match="outside"):
-        await call(server.client())  # type: ignore[misc]
+        await getattr(server.client(), method)(*args)
     assert not server.requests
