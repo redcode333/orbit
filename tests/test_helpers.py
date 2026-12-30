@@ -166,3 +166,11 @@ async def test_the_lesson_is_saved_and_used_by_the_next_job(world: World) -> Non
 def test_comments_and_docstrings_are_removed() -> None:
     assert SECRET_THOUGHT not in without_comments(PROGRAM)
     assert without_comments("def f():\n    'only words'\n") == "def f():\n    pass"
+
+
+async def test_an_attack_that_names_no_fault_proves_nothing(world: World) -> None:
+    world.cloud.reports = [{}, {}, {"exit_code": 3}]
+    world.provider.answers += [NO_FACTS, GOOD, ATTACK, ATTACK, LESSONS]
+    job = await world.finish("x")
+    assert job.state == JobState.DONE
+    assert "printed nothing" in prompts(world, "You are Breaker")[1].prompt

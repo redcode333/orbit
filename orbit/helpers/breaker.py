@@ -44,7 +44,9 @@ class Breaker:
                 name = copy.name
             # A program that reaches for keys or the network is broken whatever the status.
             misbehaved = report.flagged or report.stopped is not None
-            attacked = "main" in written.attack and report.exit_code in (0, BROKEN)
+            # A claim that it is broken has to say what was wrong.
+            silent = report.exit_code == BROKEN and not report.stdout.strip()
+            attacked = "main" in written.attack and report.exit_code in (0, BROKEN) and not silent
             if misbehaved or attacked:
                 verdict = Verdict(
                     held=not misbehaved and report.exit_code == 0,
@@ -56,7 +58,9 @@ class Breaker:
                 return Done(result=verdict.model_dump_json(), evidence=evidence)
             prompt = (
                 f"{asked}\n\nYour attack itself did not work. Fix it: it must import main and exit "
-                f"0 or {BROKEN}.\n{as_data('your attack', written.attack)}\n"
+                f"0 or {BROKEN}, and say what was wrong before exiting {BROKEN}.\n"
+                f"{as_data('your attack', written.attack)}\n"
                 f"{as_data('what happened', describe(report))}"
+                + ("\nIt printed nothing, so it showed no fault." if silent else "")
             )
         return Failed(why=f"no working attack after {tries} tries, so nothing was proven")
