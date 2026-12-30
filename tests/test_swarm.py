@@ -352,3 +352,18 @@ async def test_rules_are_numbered_once_and_events_name_the_helper(world: World) 
     await world.finish()
     assert "1. Share equally.\n2. Refuse no people." in world.told("contract")[0]["text"]
     assert {d.get("name") for d in world.told("model_called")} >= {"Builder 1", "Breaker 1"}
+
+
+async def test_no_two_scouts_are_asked_the_same_thing(world: World) -> None:
+    world.brain.option("always_all", "1")
+    world.script.plan = plan(questions=[], builders=1)
+    job = await world.finish()
+    asked = [t.brief.approach for t in job.tasks if t.helper == Role.SCOUT]
+    assert len(asked) == len(set(asked)) == 2
+
+
+async def test_a_handed_over_result_names_who_and_whom(world: World) -> None:
+    world.script.plan = plan(builders=1)
+    await world.finish()
+    handed = world.told("finding_passed")
+    assert handed and all(d["name"] and d["sender"][-1].isdigit() for d in handed)

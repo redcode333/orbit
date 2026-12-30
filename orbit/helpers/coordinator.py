@@ -35,6 +35,14 @@ from orbit.store import name_of
 from orbit.tools import Tool, find_tool
 
 FIX_ROUNDS = 3
+QUESTIONS = (
+    "The usual rules and conventions",
+    "Edge cases and common mistakes",
+    "Worked examples with exact numbers",
+    "Official or legal requirements",
+    "How existing programs do it",
+    "What people dispute about it",
+)
 NUMBERED = re.compile(r"^\s*\d+\s*[.)]\s+")
 ANGLES = (
     "rounding and leftover cents",
@@ -144,7 +152,9 @@ class Swarm:
         carried = tool.model_dump_json() if tool else ""
         if not scouts:
             return self._builders(job, plan, tool=carried)
-        asked = plan.questions or [job.request]
+        # Each Scout gets its own question, even when too few were written.
+        spare = (f"{angle}: {job.request}" for angle in QUESTIONS)
+        asked = [*dict.fromkeys(plan.questions), *spare]
         return tuple(
             _spec(
                 "scout",
@@ -155,7 +165,7 @@ class Swarm:
                     bring_back="the facts, with links",
                     stop_when="you have them",
                     contract=plan.model_dump_json(),
-                    approach=asked[(n - 1) % len(asked)],
+                    approach=asked[n - 1],
                     tool=carried,
                 ),
             )

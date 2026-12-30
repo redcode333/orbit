@@ -195,6 +195,9 @@ class Store:
             self._move_task(change, row, TaskState.RUNNING)
             findings = {f.id: f for f in self.findings(row["job_id"])}
             notes = [findings[note] for note in json.loads(row["notes"])]
+            keys = dict(
+                change.execute("select id, key from tasks where job_id=?", row["job_id"]).fetchall()
+            )
             for note in notes:
                 added = change.execute(
                     "insert or ignore into receipts values(?,?,?,?,?)",
@@ -210,8 +213,9 @@ class Store:
                         "finding_passed",
                         task=task_id,
                         helper=row["helper"],
+                        name=name_of(row["key"]) or row["helper"],
                         finding=note.id,
-                        sender=note.helper,
+                        sender=name_of(keys[note.task_id]) or note.helper,
                         text=note.text,
                     )
         return self._task(row), notes
