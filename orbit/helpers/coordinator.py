@@ -404,7 +404,9 @@ class Swarm:
                 "An earlier program passed this contract. If it fits, keep its function name and "
                 "inputs, so that it and its tests still work; make any new input optional. Change "
                 "any rule that names a particular person or amount, and add rules and inputs for "
-                "what this job needs and it does not cover.\n"
+                "what this job needs and it does not cover. It was written for another request: "
+                "where this job's words are broader than its rules or input names, rename and "
+                "widen them so that both requests are served.\n"
                 + as_data("earlier contract", tool.contract.text())
             )
         parts.append(
