@@ -1,5 +1,7 @@
 """The panel page, the sign-in box, the fading line, and the preview before anything is sent."""
 
+import json
+import re
 import threading
 import time
 
@@ -9,11 +11,10 @@ from PySide6.QtGui import (
     QCursor,
     QDesktopServices,
     QGuiApplication,
-    QImage,
+    QKeyEvent,
     QPainter,
     QPaintEvent,
     QPen,
-    QPixmap,
     QScreen,
 )
 from PySide6.QtNetwork import QNetworkCookie
@@ -26,33 +27,31 @@ from PySide6.QtWebEngineCore import (
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import (
     QDialog,
-    QHBoxLayout,
     QLabel,
     QLineEdit,
-    QPlainTextEdit,
     QPushButton,
     QVBoxLayout,
     QWidget,
 )
 
 from desktop import gesture, picture
-from desktop.art import icon
 from desktop.client import ADDRESS, Client, Refused, save_key, saved_key
 from desktop.island import Island, settings
-from desktop.keys import held
+from desktop.keys import escape, held
 
 FADE_SECONDS = 2.0
+GREETING = re.compile(r"(?i)^\s*(hey|hi|hello|okay|ok)[,\s]+orbit\b[\s,.!?]*")
 SIGN_IN_MS = 800
 STYLE = """
-QDialog { background: #0d1736; font-family: "Segoe UI"; }
+QDialog { background: #111214; font-family: "Segoe UI"; }
 QLabel { color: #ffffff; }
 QLineEdit, QPlainTextEdit {
-    background: #ffffff; color: #0d1736; border-radius: 10px; padding: 8px; }
+    background: #ffffff; color: #111214; border-radius: 10px; padding: 8px; }
 QPushButton {
-    background: #182650; color: #ffffff; border: 1px solid #32487f; border-radius: 14px;
+    background: #1f2125; color: #ffffff; border: 1px solid #3a3e47; border-radius: 14px;
     padding: 8px 16px; }
-QPushButton#main { background: #ffb648; color: #0d1736; border-color: #ffb648; }
-QPushButton#main:disabled { background: #6d86c4; border-color: #6d86c4; }
+QPushButton#main { background: #ffb648; color: #111214; border-color: #ffb648; }
+QPushButton#main:disabled { background: #6b7180; border-color: #6b7180; }
 """
 
 
@@ -221,70 +220,32 @@ class Trail(QWidget):
         painter.end()
 
 
-class Preview(QDialog):
-    """What was circled, shown before it is sent. Closing this sends nothing."""
+class Typing(QWidget):
+    """For when the microphone or the speech service fails: type it under the bar instead."""
 
-    answered = Signal(str)
+    typed = Signal(str)
+    closed = Signal()
 
-    def __init__(self, image: QImage, client: Client) -> None:
-        super().__init__()
-        self.setWindowTitle("Orbit: ask about this")
-        self.setWindowIcon(icon())
-        self.setStyleSheet(STYLE)
-        self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint)
-        self._png = picture.png(image)
-        self._client = client
-        shown = QLabel()
-        view = QPixmap.fromImage(image)
-        if view.width() > 560 or view.height() > 360:
-            keep = Qt.AspectRatioMode.KeepAspectRatio
-            view = view.scaled(560, 360, keep, Qt.TransformationMode.SmoothTransformation)
-        shown.setPixmap(view)
-        self.question = QLineEdit()
-        self.question.setPlaceholderText("What is this?")
-        self.question.returnPressed.connect(self.ask)
-        self.said = QPlainTextEdit()
-        self.said.setReadOnly(True)
-        self.said.hide()
-        self.button = QPushButton("Ask")
-        self.button.setObjectName("main")
-        cancel = QPushButton("Cancel")
-        self.button.clicked.connect(self.ask)
-        cancel.clicked.connect(self.close)
-        row = QHBoxLayout()
-        row.addStretch()
-        row.addWidget(cancel)
-        row.addWidget(self.button)
+    def __init__(self, under: QRect) -> None:
+        flags = Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint
+        super().__init__(None, flags | Qt.WindowType.Tool)
+        self.setStyleSheet(STYLE.replace("QDialog", "Typing"))
+        self.line = QLineEdit(self)
+        self.line.setPlaceholderText("I could not hear you. Type it, then press Enter.")
+        self.line.returnPressed.connect(lambda: self.typed.emit(self.line.text()))
         layout = QVBoxLayout(self)
-        note = QLabel("Nothing is sent until you press Ask.")
-        for part in (shown, note, self.question, self.said):
-            layout.addWidget(part)
-        layout.addLayout(row)
-        self.answered.connect(self._show)
+        layout.setContentsMargins(0, 4, 0, 0)
+        layout.addWidget(self.line)
+        self.setGeometry(under.center().x() - 210, under.bottom(), 420, 44)
 
-    def ask(self) -> None:
-        if not self.button.isEnabled():
-            return
-        self.button.setEnabled(False)
-        self.said.setPlainText("Looking\u2026")
-        self.said.show()
-        question = self.question.text()
-
-        def work() -> None:
-            try:
-                said = self._client.look(self._png, question)
-            except Refused as error:
-                said = str(error)
-            self.answered.emit(said)
-
-        threading.Thread(target=work, daemon=True).start()
-
-    def _show(self, said: str) -> None:
-        self.said.setPlainText(said)
-        self.button.setEnabled(True)
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        if event.key() == Qt.Key.Key_Escape:
+            self.closed.emit()
 
 
 class Orbit(QObject):
+    answered = Signal(int, str, str)
+
     def __init__(self, client: Client, cookies: dict[str, str]) -> None:
         super().__init__()
         self.client = client
@@ -295,9 +256,18 @@ class Orbit(QObject):
         self.panel.loadFinished.connect(self.loaded)
         self.gesture = gesture.Gesture()
         self.trails: list[Trail] = []
-        self.preview: Preview | None = None
+        # One exchange: talking, perhaps with a circle, then an answer under the bar.
+        self.talking = False
+        self.words: str | None = None
+        self.picture: bytes | None = None
+        self.capturing = False
+        self.typing: Typing | None = None
+        self.turn = 0
+        self._began = False
+        self.island.pill.cancelled = self.cancel
+        self.island.opening = self.fresh
+        self.answered.connect(self.show_answer)
         self._ticks = 0
-        self.in_bar = False
         self._timer = QTimer(self)
         self._timer.timeout.connect(self.tick)
         self._timer.start(15)
@@ -319,32 +289,123 @@ class Orbit(QObject):
         code = f"document.documentElement.classList.toggle('docked', {on})"
         self.panel.page().runJavaScript(code)
 
-    def speak_in_bar(self) -> None:
-        """Talking while closed: the bar shows the words, and the panel drops down after."""
-        self.in_bar = True
-        self.panel.talk()
-        # No microphone, or no voice here: open the panel, which says why.
-        QTimer.singleShot(4000, self._nothing_heard)
+    def js(self, code: str) -> None:
+        self.panel.page().runJavaScript(code)
 
-    def _nothing_heard(self) -> None:
-        if self.in_bar and not self.island.pill.listening and not self.island.pill.words:
-            self.in_bar = False
-            self.island.unfold()
+    def fresh(self) -> None:
+        """The panel opens clean: what was done before stays tucked away until asked for."""
+        self.js("window.orbitFresh?.()")
+
+    def clear_bar(self) -> None:
+        self.turn += 1
+        if self.typing:
+            self.typing.close()
+            self.typing = None
+        self.words, self.picture, self.talking = None, None, False
+        self.island.pill.listening = False
+        self.island.pill.say("")
+        self.island.pill.show_picture(None)
+
+    def cancel(self) -> None:
+        self.js("window.orbitCancel?.()")
+        self.clear_bar()
+
+    def start_talk(self) -> None:
+        """Open the microphone. The words show in the bar, and are sent when you stop."""
+        if self.island.open:
+            self.island.fold()
+        self.clear_bar()
+        self.talking, self._began = True, False
+        self.island.pill.say("Listening\u2026")
+        self.js("window.orbitListen?.()")
+        turn = self.turn
+        QTimer.singleShot(6000, lambda: self._never_started(turn))
+
+    def _never_started(self, turn: int) -> None:
+        if turn == self.turn and self.talking and not self._began:
+            self.type_instead()
+
+    def type_instead(self) -> None:
+        if self.typing:
+            return
+        self.island.pill.listening = False
+        self.island.pill.say("")
+        self.typing = Typing(self.island.pill.geometry())
+        self.typing.typed.connect(self._typed)
+        self.typing.closed.connect(self.cancel)
+        self.typing.show()
+        self.typing.activateWindow()
+        self.typing.line.setFocus()
+
+    def _typed(self, text: str) -> None:
+        if self.typing:
+            self.typing.close()
+            self.typing = None
+        self.words = text.strip()
+        self.send_when_ready()
 
     def heard(self, voice: str, words: str) -> None:
+        """What the panel's microphone is doing."""
         pill = self.island.pill
-        was = pill.listening or bool(pill.words)
         pill.listening = voice == "listening"
-        if self.island.open:
-            self.in_bar = False
-            pill.say("")
-        elif voice:
-            pill.say(words)
-        elif self.in_bar and was:
-            # Finished: the words are in the panel's box, waiting for Enter.
-            self.in_bar = False
-            pill.say("")
+        if not self.talking or self.words is not None:
+            return
+        if voice == "listening":
+            self._began = True
+            pill.say(words or "Listening\u2026")
+        elif voice == "done":
+            self.js("document.body.dataset.voice=''")
+            # A greeting is not part of what is asked.
+            self.words = GREETING.sub("", words).strip()
+            self.send_when_ready()
+        elif voice == "failed":
+            self.js("document.body.dataset.voice=''")
+            self.type_instead()
+
+    def send_when_ready(self) -> None:
+        """Send once you have stopped talking and any circle is finished."""
+        words = self.words
+        if words is None or not self.talking:
+            return
+        if self.capturing or self.gesture.state == "drawing":
+            return
+        self.talking = False
+        pill = self.island.pill
+        if not words:
+            pill.say("I heard nothing, so I sent nothing.", answer=True)
+            self._linger(4000)
+            return
+        pill.say(f"{words}\nThinking\u2026")
+        turn, picture_, client = self.turn, self.picture, self.client
+
+        def work() -> None:
+            try:
+                answer, job = client.look(picture_, words)
+            except Refused as error:
+                answer, job = str(error), ""
+            self.answered.emit(turn, answer, job)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def show_answer(self, turn: int, answer: str, job: str) -> None:
+        if turn != self.turn:
+            return  # thrown away, or something newer was asked
+        self.island.pill.say(answer, answer=True)
+        self.js(f"window.orbitSay?.({json.dumps(answer[:500])})")
+        if job:
+            QTimer.singleShot(2500, lambda: self._open_job(turn, job))
+        else:
+            self._linger(20000)
+
+    def _open_job(self, turn: int, job: str) -> None:
+        if turn == self.turn:
+            self.clear_bar()
             self.island.unfold()
+            self.js(f"window.orbitShow?.({json.dumps(job)})")
+
+    def _linger(self, milliseconds: int) -> None:
+        turn = self.turn
+        QTimer.singleShot(milliseconds, lambda: turn == self.turn and self.clear_bar())
 
     def look_and_listen(self) -> None:
         """The bar follows the panel's mic: its waves, and the words as they arrive."""
@@ -372,21 +433,31 @@ class Orbit(QObject):
     def tick(self) -> None:
         ctrl, shift, other = held()
         at = QCursor.pos()
-        if self.gesture.state == "idle":
-            self._ticks += 1
-            if self._ticks % 15 == 0:
-                self.look_and_listen()
+        self._ticks += 1
+        if self._ticks % 15 == 0:
+            self.look_and_listen()
+            self.send_when_ready()
+        if (self.talking or self.island.pill.words) and escape():
+            self.cancel()
+        was = self.gesture.state
         found = self.gesture.step(ctrl, shift, other, (at.x(), at.y()), time.monotonic())
+        # The microphone opens as the drawing starts, so you can talk while you draw.
+        if was != "drawing" and self.gesture.state == "drawing" and not self.talking:
+            self.start_talk()
         self._draw(at)
         if isinstance(found, gesture.Tap):
-            if self.island.open:
-                self.panel.talk()
+            if self.talking:
+                self.js("window.orbitStop?.()")
             else:
-                self.speak_in_bar()
+                self.start_talk()
         elif isinstance(found, gesture.Circle):
             self._clear()
+            self.capturing = True
             # Give the screen a moment to repaint without our line on it.
-            QTimer.singleShot(120, lambda: self.capture(found.points))
+            turn = self.turn
+            QTimer.singleShot(120, lambda: self.capture(found.points, turn))
+        elif was == "drawing" and self.gesture.state != "drawing":
+            self.cancel()  # a shortcut, or too small to be a circle
 
     def _draw(self, at: QPoint) -> None:
         now = time.monotonic()
@@ -411,7 +482,10 @@ class Orbit(QObject):
             trail.deleteLater()
         self.trails = []
 
-    def capture(self, points: tuple[gesture.Point, ...]) -> None:
+    def capture(self, points: tuple[gesture.Point, ...], turn: int) -> None:
+        self.capturing = False
+        if turn != self.turn:
+            return  # thrown away before the picture was taken
         screen = QGuiApplication.screenAt(QPoint(*points[0])) or QGuiApplication.primaryScreen()
         place = screen.geometry()
         across = [x for x, _ in points]
@@ -424,9 +498,7 @@ class Orbit(QObject):
         ).toImage()
         ratio = shot.width() / box.width()
         line = [((x - box.x()) * ratio, (y - box.y()) * ratio) for x, y in points]
-        if self.preview:
-            self.preview.close()
-        self.preview = Preview(picture.circled(shot, line), self.client)
-        self.preview.show()
-        self.preview.activateWindow()
-        self.preview.question.setFocus()
+        circled = picture.circled(shot, line)
+        self.picture = picture.png(circled)
+        self.island.pill.show_picture(circled)
+        self.send_when_ready()

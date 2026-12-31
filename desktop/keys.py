@@ -18,3 +18,10 @@ def held() -> tuple[bool, bool, bool]:
     # The other keys are only looked at while one of the two is down.
     other = (ctrl or shift) and any(down(key) & 0x8000 for key in range(1, 255) if key not in SAME)
     return ctrl, shift, other
+
+
+def escape() -> bool:
+    assert sys.platform == "win32"
+    import ctypes
+
+    return bool(ctypes.windll.user32.GetAsyncKeyState(0x1B) & 0x8000)

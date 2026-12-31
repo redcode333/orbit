@@ -61,13 +61,14 @@ class Client:
             raise Refused("That key was not accepted.")
         return dict(response.cookies)
 
-    def look(self, picture: bytes, question: str) -> str:
-        body = {"picture": base64.b64encode(picture).decode(), "question": question}
-        response = self._post("/api/look", body, 180)
+    def look(self, picture: bytes | None, words: str) -> tuple[str, str]:
+        """What was said, with anything circled. The answer, and the job it started if any."""
+        sent = base64.b64encode(picture).decode() if picture else ""
+        response = self._post("/api/look", {"picture": sent, "question": words}, 180)
         try:
             found = response.json()
             if response.status_code == 200:
-                return str(found["answer"])
+                return str(found["answer"]), str(found["job"])
             raise Refused(str(found["detail"]))
         except (ValueError, KeyError, TypeError):
             raise Refused("Something went wrong. Try again.") from None

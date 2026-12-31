@@ -35,6 +35,9 @@ let me={owner:false,visitors:false,replay:false},team={roles:{},models:[],always
 let live=[],sel=null,spd=.1,moon=0,last=0,over=false,st='off';
 /* cur is the id of the job on screen, or '' for the team with no job. */
 let cur='',draft=false,rp=null,feedSource=null,ready=false,limited=false,note='';
+/* What had finished before this was opened is not shown until asked for. */
+let past=false;const before_=new Set();
+const tuck=()=>{for(const x of jobs.values())if(!['work','need'].includes(stOf(x)))before_.add(x.id);past=false};
 const jobs=new Map();
 const NAMES=['scout','builder','breaker'];
 const RUNNING=['queued','planning','working','checking'];
@@ -96,9 +99,10 @@ function buttons(j){
   if(j&&j.state==='question')out.push(['Stop',()=>post('stop')]);
   if(!j&&me.replay&&!draft)out.push(['Watch a real run',watch]);
   if(limited&&me.replay&&j)out.push(['Watch the replay',watch]);
+  if(!j&&!past&&before_.size&&!draft)out.push(['Earlier jobs',()=>{past=true;ui()}]);
   act(out)}
 function list(){
-  const L=$('#jobs');let show=rp?[]:newest().slice(0,2);
+  const L=$('#jobs');let show=rp?[]:newest().filter(x=>past||!before_.has(x.id)).slice(0,2);
   const c=!rp&&jobs.get(cur);if(c&&!show.includes(c))show=[c,show[0]].filter(Boolean);
   show.forEach((x,i)=>{let b=L.children[i];if(!b){b=document.createElement('button');b.type='button';b.innerHTML='<svg viewBox="-24 -24 48 48" aria-hidden="true"></svg><span><u style="text-decoration:none"></u><small></small></span><i></i>';L.append(b)}
     const s=stOf(x),lead=x.helpers.length?x.helpers[x.helpers.length-1].kind:3,f=s==='need'?'need':s==='work'?'work':s==='bad'?'caught':s==='done'?'done':'idle';
@@ -255,7 +259,7 @@ function connect(){
     if(old){const fresh=j.messages.slice(old.messages.length);if(fresh.some(m=>m.who===5))fly(0);if(!view&&fresh.length&&j.id===cur)$('#nw').classList.add('new')}
     take(j);if(ready&&!rp)ui();
     if(old&&RUNNING.includes(old.state)&&!RUNNING.includes(j.state))whoami().then(()=>ui())};
-  s.addEventListener('ready',()=>{const first=!ready;ready=true;if(first&&!rp){const busy=newest().find(x=>['work','need'].includes(stOf(x)));cur=busy?busy.id:''}if(!rp)ui()});
+  s.addEventListener('ready',()=>{const first=!ready;ready=true;if(first&&!rp){tuck();const busy=newest().find(x=>['work','need'].includes(stOf(x)));cur=busy?busy.id:''}if(!rp)ui()});
   s.onopen=()=>{if(note===LOST){note='';ui()}};
   s.onerror=()=>{if(s.readyState===2){feedSource=null;note=LOST;ui();setTimeout(connect,8000)}}}
 const LOST='Lost the connection. Trying again.';
@@ -266,41 +270,57 @@ let away=0;document.addEventListener('visibilitychange',()=>{clearTimeout(away);
 function signin(){const d=$('#in');d.hidden=!d.hidden;$('#inf').hidden=me.owner;$('#out').hidden=!me.owner;$('#inm').textContent=me.owner?'Signed in as the owner.':'The owner signs in with the key.';if(!d.hidden&&!me.owner)$('#key').focus()}
 $('#own').onclick=signin;
 
-/* Voice, for the owner. The words land in the box to be read and sent by hand. Nothing is stored. */
+/* Voice, for the owner. With the mic button the words land in the box, to be sent by hand. Nothing is stored. */
 let taping=null,aloud=false;
 try{aloud=localStorage.getItem('aloud')==='1'}catch{}
 /* The app forgets the page's storage when it closes, so it keeps this itself. It speaks unless told not to. */
 if(P.has('app'))aloud=P.get('aloud')!=='0';
 function voiceUi(){$('#mic').hidden=$('#loud').hidden=!me.voice||!!rp;$('#loud').setAttribute('aria-pressed',aloud);
   $('#mic').classList.toggle('on',!!taping);$('#mic').setAttribute('aria-label',taping?'Stop recording':'Speak')}
-async function record(){
+/* With `bar` the app is listening: it stops by itself when you do, and takes the words itself. */
+let dropped=false;
+async function record(bar){
   if(taping){taping.stop();return}
-  note='';
-  let stream;try{stream=await navigator.mediaDevices.getUserMedia({audio:true})}catch{note='I cannot use the microphone. Allow it in the browser.';return ui()}
+  const said=document.body.dataset;dropped=false;note='';
+  let stream;try{if(!me.voice)throw 0;stream=await navigator.mediaDevices.getUserMedia({audio:true})}catch{if(bar===true){said.voice='failed';return}note='I cannot use the microphone. Allow it in the browser.';return ui()}
   const rec=new MediaRecorder(stream),parts=[],limit=setTimeout(()=>rec.state==='recording'&&rec.stop(),60000);
-  const q=$('#q'),before=q.value?q.value+' ':'';let asking=false;
+  const q=$('#q'),before=q.value?q.value+' ':'';let asking=false,last='',changed=Date.now(),misses=0;
   const heard=async()=>{const kind=(rec.mimeType||'audio/webm').split(';')[0];
     const r=await fetch('/api/listen',{method:'POST',headers:{'X-Orbit':'1','Content-Type':kind},body:new Blob(parts,{type:kind})});
     const found=await r.json().catch(()=>({}));
     if(!r.ok)throw new Error(found.detail||'Something went wrong. Try again.');
     return found.words};
-  const show=words=>{q.value=before+words;document.body.dataset.heard=words;grow()};
+  const show=words=>{said.heard=words;if(bar!==true){q.value=before+words;grow()}};
   /* While the recording runs, everything so far is written out again about once a second. */
   rec.ondataavailable=async e=>{parts.push(e.data);
     if(asking||rec.state!=='recording')return;asking=true;
-    try{const words=await heard();if(words&&rec.state==='recording')show(words)}catch{}
+    try{const words=await heard();if(rec.state==='recording'){
+      if(words&&words!==last){last=words;changed=Date.now();show(words)}
+      /* Words that have stopped changing mean you have stopped; none at all means nothing was said. */
+      else if(bar===true&&Date.now()-changed>(last?1600:7000))rec.stop()}misses=0}
+    catch{if(bar===true&&++misses===3&&rec.state==='recording')rec.stop()}
     asking=false};
-  rec.onstop=async()=>{clearTimeout(limit);stream.getTracks().forEach(t=>t.stop());taping=null;document.body.dataset.voice='writing';note='Writing your words…';ui();
+  rec.onstop=async()=>{clearTimeout(limit);stream.getTracks().forEach(t=>t.stop());taping=null;
+    if(dropped){said.voice='';said.heard='';note='';return ui()}
+    said.voice='writing';note='Writing your words…';ui();
+    let how='done';
     try{const words=await heard();note=words?'Check the words, then press Enter.':'I heard no words.';
-      if(words){show(words);q.focus()}}
-    catch(err){note=err.message}
-    document.body.dataset.voice='';ui()};
-  rec.start(900);taping=rec;document.body.dataset.voice='listening';document.body.dataset.heard='';note='Listening. Press the mic again to stop.';ui()}
+      if(words){show(words);if(bar!==true)q.focus()}else said.heard=''}
+    catch(err){note=err.message;how='failed'}
+    if(bar===true)note='';said.voice=bar===true?how:'';ui()};
+  rec.start(900);taping=rec;said.voice='listening';said.heard='';note='Listening. Press the mic again to stop.';ui()}
+/* What the Windows app calls. */
+window.orbitListen=()=>{if(!taping)record(true)};
+window.orbitStop=()=>{taping&&taping.stop()};
+window.orbitCancel=()=>{dropped=true;taping&&taping.stop();document.body.dataset.voice=''};
+window.orbitSay=text=>readOut(text);
+window.orbitFresh=()=>{if(rp)return;tuck();const busy=newest().find(x=>['work','need'].includes(stOf(x)));cur=busy?busy.id:'';draft=false;note='';ui()};
+window.orbitShow=id=>{before_.delete(id);cur=id;draft=false;note='';ui()};
 async function readOut(text){
-  if(!aloud||!me.voice||rp||!text||text.length>400)return;
+  if(!aloud||!me.voice||rp||!text||text.length>500)return;
   try{const r=await fetch('/api/speak',{method:'POST',headers:{'X-Orbit':'1','Content-Type':'application/json'},body:JSON.stringify({text})});
     if(!r.ok)return;const url=URL.createObjectURL(await r.blob()),sound=new Audio(url);sound.onended=()=>URL.revokeObjectURL(url);await sound.play()}catch{}}
-$('#mic').onclick=record;
+$('#mic').onclick=()=>record(false);
 $('#loud').onclick=()=>{aloud=!aloud;try{localStorage.setItem('aloud',aloud?'1':'0')}catch{}if(P.has('app'))console.log(aloud?'orbit-app:aloud':'orbit-app:silent');note=aloud?'I will read short answers aloud.':'I will stay quiet.';ui()};
 $('#inf').onsubmit=async e=>{e.preventDefault();try{await api('POST','/api/login',{key:$('#key').value});$('#key').value='';location.reload()}catch(err){$('#inm').textContent=err.message}};
 $('#out').onclick=async()=>{try{await api('POST','/api/logout')}catch{}location.reload()};

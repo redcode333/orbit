@@ -81,9 +81,11 @@ class Store:
             "select question, answer from asked where job_id=? and answer is not null order by id",
             job_id,
         )
+        given = self.db.one("select text from given where job_id=?", job_id)
         return JobView.model_validate(
             {
                 **dict(row),
+                "given": given["text"] if given else "",
                 "tasks": tasks,
                 "findings": self.findings(job_id),
                 "answers": [dict(a) for a in answered],
@@ -153,7 +155,7 @@ class Store:
 
     # Jobs
 
-    def create_job(self, request: str, visitor: str = "", origin: str = "") -> str:
+    def create_job(self, request: str, visitor: str = "", origin: str = "", given: str = "") -> str:
         job_id = secrets.token_hex(8)
         with self.db.change() as change:
             change.execute(
@@ -164,6 +166,8 @@ class Store:
                 now(),
             )
             change.event(job_id, "job_created", request=request)
+            if given:
+                change.execute("insert into given values(?,?)", job_id, given)
             if visitor:
                 change.execute("insert into visits values(?,?,?,?)", job_id, visitor, origin, now())
         return job_id

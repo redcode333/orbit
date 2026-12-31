@@ -169,5 +169,7 @@ async def test_a_visitor_cannot_reach_github(world: World) -> None:
 
 async def test_a_repository_the_owner_did_not_name_is_refused(world: World) -> None:
     world.script.moves = [move("pr", repo="someone/else", path="README.md", change="x")]
-    job = await world.finish("fix the typo in my readme")
-    assert job.state == JobState.FAILED and not job.tasks
+    job_id = world.engine.submit("fix the typo in my readme").id
+    job = await reach(world.engine, job_id, JobState.QUESTION, JobState.FAILED)
+    # It asks which repository instead of using the one the model came up with.
+    assert job.state == JobState.QUESTION and not job.tasks

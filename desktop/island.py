@@ -28,6 +28,7 @@ from PySide6.QtGui import (
     QContextMenuEvent,
     QCursor,
     QGuiApplication,
+    QImage,
     QMouseEvent,
     QPainter,
     QPainterPath,
@@ -38,7 +39,9 @@ from PySide6.QtWidgets import QMenu, QVBoxLayout, QWidget
 
 from desktop.art import icon, planet
 
-BLACK = QColor("#0d1736")
+BLACK = QColor("#111214")
+# The closed bar.
+BLUE = QColor("#1f49b6")
 # The closed bar, and how near the top of the screen it is pulled flush.
 WIDTH, HEIGHT = 224, 34
 SNAP = 24
@@ -47,7 +50,8 @@ SUN = "#ffb648"
 QUIET = (4, 8, 12, 8, 4)
 # While words are being said the bar widens to hold them, and grows down for more lines.
 WIDEST, MOST_LINES = 520, 4
-WAVES = "#7cc4ff"
+ANSWER_LINES = 9
+WAVES = "#bfe3ff"
 OPEN_MS, FOLD_MS = 420, 260
 # How near the edge of the panel the mouse must be to resize it, and how tall its header is.
 EDGE = 6
@@ -93,6 +97,9 @@ class Pill(QWidget):
     def __init__(self) -> None:
         super().__init__()
         flags = Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint
+        # It never takes the keyboard from the app you are in.
+        flags |= Qt.WindowType.WindowDoesNotAcceptFocus
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setWindowFlags(Qt.WindowType.Window | flags)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setWindowTitle("Orbit")
@@ -100,6 +107,9 @@ class Pill(QWidget):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFixedSize(WIDTH, HEIGHT)
         self.clicked = lambda: None
+        self.cancelled = lambda: None
+        # A small copy of what was circled.
+        self.picture: QImage | None = None
         self.listening = False
         self.words = ""
         self._lines: list[str] = []
@@ -124,27 +134,42 @@ class Pill(QWidget):
         self.middle = QPoint(box.x() + WIDTH // 2, box.y())
         settings().setValue("pill", self.middle)
 
-    def say(self, words: str) -> None:
-        """Show what is being said, sized to fit. No words puts the bar back as it was."""
+    def say(self, words: str, answer: bool = False) -> None:
+        """Show what is being said, sized to fit. No words puts the bar back as it was.
+        While you talk the newest words are kept; of an answer, its beginning."""
         if words == self.words:
             return
         self.words = words
         metrics = self.fontMetrics()
-        room = WIDEST - 100
+        room = WIDEST - 110
         lines: list[str] = []
-        for word in words.split():
-            if lines and metrics.horizontalAdvance(f"{lines[-1]} {word}") <= room:
-                lines[-1] += f" {word}"
+        for part in words.split("\n"):
+            fresh = True
+            for word in part.split():
+                if not fresh and metrics.horizontalAdvance(f"{lines[-1]} {word}") <= room:
+                    lines[-1] += f" {word}"
+                else:
+                    lines.append(word)
+                    fresh = False
+        most = ANSWER_LINES if answer else MOST_LINES
+        if len(lines) > most:
+            if answer:
+                lines = [*lines[: most - 1], lines[most - 1] + " \u2026"]
             else:
-                lines.append(word)
-        # The newest words are the ones kept.
-        if len(lines) > MOST_LINES:
-            lines = lines[-MOST_LINES:]
-            lines[0] = "\u2026 " + lines[0]
+                lines = lines[-most:]
+                lines[0] = "\u2026 " + lines[0]
         self._lines = lines
-        longest = max((metrics.horizontalAdvance(line) for line in lines), default=0)
-        width = max(WIDTH, min(WIDEST, longest + 100))
-        height = max(HEIGHT, len(lines) * metrics.lineSpacing() + 16)
+        self._fit()
+
+    def show_picture(self, picture: QImage | None) -> None:
+        self.picture = picture
+        self._fit()
+
+    def _fit(self) -> None:
+        metrics = self.fontMetrics()
+        longest = max((metrics.horizontalAdvance(line) for line in self._lines), default=0)
+        width = max(WIDTH, min(WIDEST, longest + 110))
+        height = max(HEIGHT, len(self._lines) * metrics.lineSpacing() + 16)
         box = QRect(self.middle.x() - width // 2, self.y(), width, height)
         self.setFixedSize(width, height)
         self.move(on_screen(box).topLeft())
@@ -162,8 +187,20 @@ class Pill(QWidget):
         painter.setPen(Qt.PenStyle.NoPen)
         up = docked(self.y(), self.geometry().center())
         wide, high = self.width(), self.height()
-        painter.fillPath(bar_shape(wide, high, up), BLACK)
-        planet(painter, QRectF(10, 2, 30, 30), time.monotonic() * 1.1)
+        painter.fillPath(bar_shape(wide, high, up), BLUE)
+        if self.picture is None:
+            planet(painter, QRectF(10, 2, 30, 30), time.monotonic() * 1.1)
+        else:
+            keep = Qt.AspectRatioMode.KeepAspectRatio
+            smooth = Qt.TransformationMode.SmoothTransformation
+            small = self.picture.scaled(40, 26, keep, smooth)
+            painter.drawImage(QPoint(8, 4), small)
+            # The cross that throws it away.
+            painter.setBrush(QColor("#111214"))
+            painter.drawEllipse(QRectF(1, 0, 14, 14))
+            painter.setPen(QColor("#ffffff"))
+            painter.drawText(QRectF(1, 0, 14, 13), Qt.AlignmentFlag.AlignCenter, "\u00d7")
+            painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(QColor(WAVES))
         for place, tall in enumerate(self.bars()):
             at = QRectF(wide - 44 + place * 6, (HEIGHT - tall) / 2, 3, tall)
@@ -172,7 +209,7 @@ class Pill(QWidget):
         space = self.fontMetrics().lineSpacing()
         for number, line in enumerate(self._lines):
             top = 8 + number * space
-            painter.drawText(QRectF(46, top, wide - 100, space), Qt.AlignmentFlag.AlignLeft, line)
+            painter.drawText(QRectF(56, top, wide - 108, space), Qt.AlignmentFlag.AlignLeft, line)
         painter.end()
 
     def contextMenuEvent(self, event: QContextMenuEvent) -> None:
@@ -198,6 +235,8 @@ class Pill(QWidget):
         if self.cursor().shape() == Qt.CursorShape.ClosedHandCursor:
             self.setCursor(Qt.CursorShape.PointingHandCursor)
             self.rest_at(QPoint(self.x() + self.width() // 2, self.y()))
+        elif self.picture is not None and event.position().x() < 24:
+            self.cancelled()
         else:
             self.clicked()
 
@@ -307,6 +346,7 @@ class Island(QObject):
         self.frame = Frame(view)
         self.open = False
         self.docked = True
+        self.opening = lambda: None
         self._narrow = 400
         self.dock_changed: Callable[[], None] = lambda: None
         self.shape = QRectF()
@@ -322,6 +362,10 @@ class Island(QObject):
         return running or (self.open and not self.frame.mask().isEmpty())
 
     def unfold(self) -> None:
+        if not self.open:
+            self.opening()
+            self.pill.say("")
+            self.pill.show_picture(None)
         if self.open:
             self.frame.showNormal()
             self.frame.raise_()

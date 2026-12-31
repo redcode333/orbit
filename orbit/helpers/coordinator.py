@@ -325,6 +325,8 @@ class Swarm:
         looked = len({t.round for t in job.tasks if t.helper == Role.SCOUT})
         may_search = looked <= LOOK_AGAIN and self.brain.count(Who.SCOUT) > 0
         parts = [f"Today is {date.today().isoformat()}.", f"The request: {job.request}"]
+        if job.given:
+            parts.append(as_data("what the owner circled", job.given))
         if kept := self._kept():
             names = "\n".join(f"- {s.name}: {s.about}" for s in kept)
             parts.append(
@@ -346,7 +348,7 @@ class Swarm:
         move = (await model.ask("\n\n".join(parts), Move, system=system)).value
         said = [job.request, *(a.answer for a in job.answers)]
         # A figure nobody wrote was worked out or remembered. Orbit gets one chance to do better.
-        if move.action == "reply" and (numbers := unwritten(move.reply, pages, said)):
+        if move.action == "reply" and (numbers := unwritten(move.reply, pages, [*said, job.given])):
             parts.append(
                 f"You were about to reply with {', '.join(numbers)}, which neither the owner nor "
                 "any page wrote. If you worked them out, choose build so that a tested program "
@@ -373,7 +375,10 @@ class Swarm:
             return await self._start(job, move, facts)
         if move.action == "tries":
             guide = next((s.text for s in self._kept() if s.name == move.skill), "")
-            return self._tries(job, move.kind, move.ways, job.request, guide)
+            goal = job.request
+            if job.given:
+                goal += "\n" + as_data("what the owner circled", job.given)
+            return self._tries(job, move.kind, move.ways, goal, guide)
         if move.action == "skills":
             query = move.query.strip() or await self._suits(job)
             errand = Errand(do="find", query=query, sample=move.sample, kind=move.kind)
@@ -382,7 +387,10 @@ class Swarm:
             # Only a repository the owner named, never one the model came up with.
             said = " ".join([job.request, *(a.answer for a in job.answers)]).lower()
             if not move.repo.strip() or move.repo.strip().lower() not in said:
-                return _unanswered("Name the repository as owner/name and I will propose a change.")
+                ask = "Which repository? I only use one you name yourself, as owner/name."
+                if may_ask:
+                    return Question(text=ask)
+                return _unanswered(ask)
             errand = Errand(do="pr", repo=move.repo.strip(), path=move.path, change=move.change)
             return self._errand(job, errand)
         if move.action == "research":

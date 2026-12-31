@@ -34,7 +34,7 @@ from orbit.brain.provider import ProviderError
 from orbit.brain.settings import Who
 from orbit.config import Limits
 from orbit.engine import Engine
-from orbit.look import MOST_PICTURE, PNG, look
+from orbit.look import MOST_PICTURE, MOST_QUESTION, PNG, look
 from orbit.look import PREFIX as LOOKS
 from orbit.memory.memory import Memory
 from orbit.memory.record import Kind, MemoryDown
@@ -231,10 +231,13 @@ class Sessions:
 
 
 MOST_SHOWN = 30
+# How long "this one" still means what was last circled.
+REMEMBERED = 300
 
 
 class Look(BaseModel):
-    picture: str
+    # Base64 of a PNG, or empty when only words were said.
+    picture: str = ""
     question: str = ""
 
 
@@ -565,7 +568,9 @@ def add_site(
             raise HTTPException(502, "I could not read that aloud.") from None
         return Response(audio, media_type="audio/mpeg", headers={"Cache-Control": "no-store"})
 
-    # A circled piece of the owner's screen, sent from the Windows app after a press of Ask.
+    # What the owner said to the Windows app, with anything they circled.
+    # The last exchange is remembered for a few minutes, for "and this one?".
+    last: list[tuple[float, str]] = []
 
     @api.post("/look")
     async def screen(new: Look, who: Annotated[Caller, Depends(owner_only)]) -> dict[str, str]:
@@ -575,15 +580,30 @@ def add_site(
             picture = base64.b64decode(new.picture, validate=True)
         except ValueError:
             picture = b""
-        if not picture.startswith(PNG) or len(picture) > MOST_PICTURE:
+        sent = bool(new.picture)
+        if sent and (not picture.startswith(PNG) or len(picture) > MOST_PICTURE):
             raise HTTPException(400, "That was not a picture I can read.")
+        words = new.question.strip()[:MOST_QUESTION]
+        if not sent and not words:
+            raise HTTPException(400, "I heard nothing.")
+        now = time.monotonic()
+        earlier = last[0][1] if last and now - last[0][0] < REMEMBERED else ""
         try:
-            return {"answer": await look(brain, secrets.token_hex(8), picture, new.question)}
+            said = await look(
+                brain, secrets.token_hex(8), picture if sent else None, words, earlier
+            )
         except (BrainError, ProviderError) as error:
             log.warning("looking failed: %s", error)
             raise HTTPException(
                 502, "I could not look at it. The free AI limit may be used up."
             ) from None
+        seen = said.seen
+        if not sent and earlier:
+            seen = earlier
+        record = f"Circled: {seen[:1500]}\nThey said: {words}\nYou answered: {said.answer[:500]}"
+        last[:] = [(now, record)]
+        job = engine.submit(words or "What is this?", given=seen).id if said.job else ""
+        return {"answer": said.answer, "job": job}
 
     # The recorded run. It asks no AI: it only reads the file.
 

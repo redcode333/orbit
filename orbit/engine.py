@@ -123,8 +123,8 @@ class Engine:
     def visits_today(self, visitor: str = "", origin: str = "") -> int:
         return self._store.visits_today(visitor, origin)
 
-    def submit(self, request: str, visitor: str = "", origin: str = "") -> JobView:
-        job_id = self._store.create_job(request, visitor, origin)
+    def submit(self, request: str, visitor: str = "", origin: str = "", given: str = "") -> JobView:
+        job_id = self._store.create_job(request, visitor, origin, given)
         if self.lab:
             self.lab.wake()
         self._wake[job_id] = asyncio.Event()

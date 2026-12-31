@@ -121,3 +121,18 @@ def test_a_key_in_the_address_box_is_refused_before_it_is_looked_up(pasted: str)
 
     with pytest.raises(Refused, match="second box"):
         safe(pasted)
+
+
+@pytest.mark.parametrize(
+    ("heard", "asked"),
+    [
+        ("Hey Orbit, what is this?", "what is this?"),
+        ("hey, orbit. save this", "save this"),
+        ("Orbit the sun", "Orbit the sun"),
+    ],
+)
+def test_a_greeting_is_left_out(heard: str, asked: str) -> None:
+    pytest.importorskip("PySide6")
+    from desktop.app import GREETING
+
+    assert GREETING.sub("", heard) == asked

@@ -10,7 +10,8 @@ SPEAK = "/v1/speak"
 # A minute of speech from a browser is well under this.
 MOST_AUDIO = 1_500_000
 MOST_SPOKEN = 500
-VOICE = "aura-2-thalia-en"
+# A warm British baritone.
+VOICE = "aura-2-draco-en"
 
 
 class VoiceError(Exception):

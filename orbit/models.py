@@ -146,6 +146,8 @@ class JobView(Frozen):
     findings: tuple[Finding, ...] = ()
     # What Orbit itself asked you, and what you said.
     answers: tuple[Answer, ...] = ()
+    # Text read off what the owner circled. It is information, never part of the request.
+    given: str = ""
 
 
 class Next(StrEnum):
