@@ -5,7 +5,8 @@ from datetime import UTC, datetime, timedelta
 
 from orbit.helpers.results import Built, Judged, Scored
 from orbit.models import Event
-from orbit.view import public_text, replay, view
+from orbit.view import replay, view
+from orbit.wording import BUSY, public_text
 
 
 def events(*made: tuple[str, Mapping[str, str | int | float | None]]) -> list[Event]:
@@ -82,3 +83,66 @@ def test_a_replay_has_every_message_once_and_counts_along() -> None:
     assert [m["text"] for m in made["messages"]] == ["x", "ok"]
     assert [f["shown"] for f in made["frames"]] == [1, 1, 2]
     assert [f["at"] for f in made["frames"]] == [0.0, 2.0, 3.0]
+
+
+def _ranked(passed: int, total: int, answer: str = "") -> str:
+    best = Scored(name="Builder 1", program="p", passed=passed, total=total, seconds=0.1)
+    judged = Judged(ranked=(best,), cases=(), checked=(), dropped=0, answer=answer)
+    return judged.model_dump_json()
+
+
+def _ended(judged: str, state: str, said: str) -> list[Event]:
+    return events(
+        ("job_created", {"request": "x"}),
+        ("finding_posted", {"helper": "judge", "type": "result", "text": judged}),
+        ("job_state", {"state": state, "summary": said, "why": said}),
+    )
+
+
+def test_the_answer_comes_first_and_the_working_is_behind_details() -> None:
+    summary = (
+        "For your numbers:\n  each share: 22.50\n(I used total_bill 90, people (a_b).)\n"
+        "Not checked: 5 is not in your request.\nBuilder 1 passed 7 of 7 cases: f(total_bill).\n"
+        "I chose: raise ValueError."
+    )
+    found = view(_ended(_ranked(7, 7, '{"value": {"each_share": 22.5}}'), "done", summary))
+    assert found["say"] == (
+        "each share: 22.50\nChecked: it passed 7 of 7 tests.\n"
+        "Not checked: 5 is not in your request."
+    )
+    last = found["messages"][-1]
+    assert last["text"] == found["say"]
+    assert "total_bill" in last["detail"] and "I chose" not in last["detail"]
+
+
+def test_a_failure_is_said_without_code_words() -> None:
+    refused = "The program refused your numbers (total_bill 1): ValueError: no."
+    for judged, why, wanted in (
+        (_ranked(5, 7), "Still wrong: {'a_b': 1} gave ValueError", "passed 5 of 7 tests"),
+        (_ranked(7, 7), refused, "would not accept your numbers"),
+    ):
+        for public in (True, False):
+            said = view(_ended(judged, "failed", why), public=public)["say"]
+            assert wanted in said and "ValueError" not in said and "_" not in said
+    busy = "Builder 1 failed: Unavailable: the AI is busy: m refused (429)"
+    owner = view(events(("job_state", {"state": "failed", "why": busy})), public=False)
+    assert owner["say"] == BUSY and owner["messages"][-1]["detail"] == busy
+
+
+def test_rules_are_listed_once_and_a_busy_model_is_not_the_status() -> None:
+    found = view(
+        events(
+            ("job_created", {"request": "x"}),
+            ("job_state", {"state": "working"}),
+            ("chose", {"rule": 1, "text": "Halves round up."}),
+            ("chose", {"rule": 2, "text": "raise ValueError when empty."}),
+            ("model_switched", {"model": "b", "instead_of": "a"}),
+            ("waiting_for_ai", {"model": "b", "seconds": 3.0}),
+            ("not_kept", {"why": "the program has 1e-09 written into it, not passed in"}),
+        )
+    )
+    assert found["say"] == "The team is working"
+    rules, kept = found["messages"][1:]
+    assert rules["text"] == "You left some things open, so I chose 2 rules."
+    assert rules["detail"].count("Halves round up.") == 1
+    assert "1e-09" not in kept["text"] and "fixed number" in kept["text"]
