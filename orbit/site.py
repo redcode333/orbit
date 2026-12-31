@@ -11,6 +11,7 @@ import hashlib
 import hmac
 import json
 import logging
+import re
 import secrets
 import time
 from collections import deque
@@ -64,6 +65,25 @@ SAFE_HEADERS = [
     (b"referrer-policy", b"no-referrer"),
 ]
 
+# The simulated desktop: one page with its own script and fonts inside it, shown as it was made.
+DEMO = Path(__file__).parent.parent / "design" / "orbit-demo.html"
+
+
+def demo_headers() -> list[tuple[bytes, bytes]]:
+    """Looser only where the demo needs it: its one script, by its hash, and its inline fonts.
+    It may still reach nothing."""
+    page = DEMO.read_text(encoding="utf-8") if DEMO.is_file() else ""
+    hashes = " ".join(
+        f"'sha256-{base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()}'"
+        for script in re.findall(r"<script>(.*?)</script>", page, re.DOTALL)
+    )
+    policy = (
+        f"default-src 'none'; script-src {hashes or "'none'"}; style-src 'unsafe-inline'; "
+        "font-src data:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'"
+    )
+    return [(b"content-security-policy", policy.encode()), *SAFE_HEADERS[1:]]
+
+
 log = logging.getLogger("orbit")
 
 
@@ -116,6 +136,7 @@ class Guard:
         self.limits = limits.web
         self.public = public
         self._seen: dict[str, deque[float]] = {}
+        self.demo = demo_headers()
 
     def too_many(self, key: str, most: int) -> bool:
         now = time.monotonic()
@@ -136,7 +157,8 @@ class Guard:
 
         async def safely(message: Message) -> None:
             if message["type"] == "http.response.start":
-                message["headers"] = [*message.get("headers", []), *SAFE_HEADERS]
+                added = self.demo if scope["path"] == "/demo" else SAFE_HEADERS
+                message["headers"] = [*message.get("headers", []), *added]
             await send(message)
 
         path: str = scope["path"]
@@ -584,6 +606,10 @@ def add_site(
     @app.get("/")
     async def front() -> FileResponse:
         return FileResponse(STATIC / "index.html")
+
+    @app.get("/demo")
+    async def demo() -> FileResponse:
+        return FileResponse(DEMO, media_type="text/html")
 
     @app.get("/panel")
     async def panel() -> FileResponse:

@@ -27,7 +27,7 @@ NAME = "orbit-live"
 # The golden Sprite and every copy of it carry this, and the grants reach nothing without it.
 COPY_LABEL = "orbit-live-copy"
 ALLOWED = ("exec", "destroy", "fork")
-SHIPPED = ("orbit", "orbit.toml", "pyproject.toml", "uv.lock")
+SHIPPED = ("orbit", "orbit.toml", "pyproject.toml", "uv.lock", "design/orbit-demo.html")
 ROOT = Path(__file__).resolve().parent.parent
 HOME = "/home/sprite/orbit"
 APP = f"{HOME}/app"
