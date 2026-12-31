@@ -5,9 +5,9 @@ No model reads the answer out of the program: every word here comes from what th
 
 from collections.abc import Sequence
 
-from orbit.airlock.clean import visible
 from orbit.interfaces import SealedCopy
 from orbit.lab.report import Report
+from orbit.outside_reading.clean import visible
 
 SECONDS = 60
 MOST_NAMED = 4

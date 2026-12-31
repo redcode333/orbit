@@ -1,4 +1,4 @@
-"""The airlock: anything that did not come from the owner is opened only in a sealed copy.
+"""Outside reading: anything that did not come from the owner is opened only in a sealed copy.
 
 Only what the plain code there has cleaned comes back, and it is checked again out here.
 """
@@ -9,9 +9,9 @@ from pathlib import Path, PurePosixPath
 
 from pydantic import BaseModel, ValidationError
 
-from orbit.airlock.clean import MARK, clean_line, clean_text
 from orbit.data import as_data
 from orbit.interfaces import SealedCopy
+from orbit.outside_reading.clean import MARK, clean_line, clean_text
 from orbit.search import KEPT, Page
 
 HERE = Path(__file__).parent
@@ -20,7 +20,7 @@ READERS = "/opt/readers/bin/python"
 KINDS = {".xlsx": "xlsx", ".csv": "csv", ".pdf": "pdf", ".txt": "txt"}
 
 
-class AirlockError(Exception):
+class OutsideError(Exception):
     pass
 
 
@@ -54,14 +54,14 @@ def _source(name: str) -> bytes:
 async def _run(copy: SealedCopy, command: list[str]) -> object:
     report = await copy.run(command, SECONDS)
     if report.flagged or report.stopped is not None or report.exit_code:
-        raise AirlockError(report.stopped or "it could not be opened safely")
+        raise OutsideError(report.stopped or "it could not be opened safely")
     for line in reversed(report.stdout.splitlines()):
         if line.startswith(MARK):
             try:
                 return json.loads(line.removeprefix(MARK))
             except ValueError:
                 break
-    raise AirlockError("nothing readable came back")
+    raise OutsideError("nothing readable came back")
 
 
 async def clean_pages(copy: SealedCopy, pages: Sequence[Page]) -> tuple[Page, ...]:
@@ -72,7 +72,7 @@ async def clean_pages(copy: SealedCopy, pages: Sequence[Page]) -> tuple[Page, ..
     try:
         cleaned = [Page.model_validate(page) for page in found]  # pyright: ignore
     except (TypeError, ValidationError):
-        raise AirlockError("nothing readable came back") from None
+        raise OutsideError("nothing readable came back") from None
     # An address is only ever one that the search itself gave.
     given = {page.url for page in pages}
     return tuple(
@@ -99,7 +99,7 @@ async def read_file(copy: SealedCopy, name: str, data: bytes) -> Contents:
     try:
         found = await _run(copy, [READERS, "read.py", inside, kind])
         if not isinstance(found, dict):
-            raise AirlockError("nothing readable came back")
+            raise OutsideError("nothing readable came back")
         return Contents.model_validate({**found, "name": shown})  # pyright: ignore
-    except (AirlockError, ValidationError) as error:
+    except (OutsideError, ValidationError) as error:
         return Contents(name=shown, broken=str(error)[:120])

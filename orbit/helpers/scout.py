@@ -6,10 +6,10 @@ sees them. It asks no model.
 
 from collections.abc import Sequence
 
-from orbit.airlock.airlock import AirlockError, clean_pages
 from orbit.helpers.results import Facts
 from orbit.interfaces import Tools
 from orbit.models import Done, Failed, Finding, Outcome, Task
+from orbit.outside_reading.reading import OutsideError, clean_pages
 from orbit.search import Search, SearchError
 
 
@@ -27,9 +27,9 @@ class Scout:
         if not pages:
             return Failed(why="the search gave no links, so nothing can be trusted")
         try:
-            async with tools.copy("airlock") as copy:
+            async with tools.copy("outside_reading") as copy:
                 pages = await clean_pages(copy, pages)
-        except AirlockError as error:
+        except OutsideError as error:
             return Failed(why=f"the pages could not be read safely: {error}")
         if not pages:
             return Failed(why="nothing on the pages could be read safely")

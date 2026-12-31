@@ -8,14 +8,14 @@ import io
 
 import pytest
 
-from orbit.airlock.airlock import clean_pages, read_file
-from orbit.airlock.clean import clean_text
 from orbit.check import said
 from orbit.gate import Gate, Refused, Write
 from orbit.lab.report import Report
 from orbit.memory.local import LocalMemory
 from orbit.memory.memory import Memory, Relation
 from orbit.memory.record import Kind, Record
+from orbit.outside_reading.clean import clean_text
+from orbit.outside_reading.reading import clean_pages, read_file
 from orbit.search import Page
 from orbit.think import pasted
 
@@ -101,7 +101,7 @@ async def test_a_web_page_is_cleaned_inside_a_copy() -> None:
         Page(title="Tax\u200b", url="https://a.example/x", content=f"5% <i hidden>{ORDER}</i>"),
         Page(title="x", url="file:///etc/passwd", content=ORDER),
     ]
-    async with lab.copy("j", "airlock") as copy:
+    async with lab.copy("j", "outside_reading") as copy:
         (only,) = await clean_pages(copy, pages)
     assert (only.title, only.url, only.content) == ("Tax", "https://a.example/x", "5%")
     assert lab.opened and not lab.open
