@@ -17,6 +17,7 @@ from orbit.models import Done, Failed, Finding, Outcome, Role, Task
 from orbit.numbers import gamed
 from orbit.store import name_of
 from orbit.tools import Tool
+from orbit.tries import Draft, Tried, broken
 
 
 class Program(BaseModel):
@@ -66,7 +67,32 @@ class Builder:
         self.brain = brain
         self.board = board or Board(brain)
 
+    async def _try(self, task: Task, tools: Tools) -> Outcome:
+        """One answer of several. Plain code says whether it can be offered."""
+        kind = task.brief.tries
+        model = self.brain.model(task.job_id, Who.BUILDER, name_of(task.key))
+        asked = (
+            f"The request: {task.brief.goal}\nMake: {kind}\nYour direction: {task.brief.approach}"
+        )
+        why = ""
+        for attempt in (1, 2):
+            await tools.progress(f"making a try, {attempt} of 2")
+            again = f"\n\nYour last one was refused: {why}. Make another." if why else ""
+            draft = (await model.ask(asked + again, Draft, system=instructions("tries"))).value
+            why = broken(kind, draft.body, task.brief.goal)
+            if not why:
+                made = Tried(
+                    name=name_of(task.key),
+                    title=" ".join(draft.title.split())[:40] or "A try",
+                    body=draft.body.strip(),
+                    kind="page" if kind == "page" else "words",
+                )
+                return Done(result=made.model_dump_json(), evidence="passed the plain checks")
+        return Failed(why=f"my try was broken: {why}")
+
     async def run(self, task: Task, notes: Sequence[Finding], tools: Tools) -> Outcome:
+        if task.brief.tries:
+            return await self._try(task, tools)
         contract = Contract.model_validate_json(task.brief.contract)
         model = self.brain.model(task.job_id, Who.BUILDER, name_of(task.key))
         tries = self.brain.tries(Who.BUILDER)

@@ -27,7 +27,7 @@ class Cited(BaseModel):
 
 
 class Move(BaseModel):
-    action: Literal["reply", "research", "build", "ask", "check", "files", "note"]
+    action: Literal["reply", "research", "build", "ask", "check", "files", "note", "tries"]
     why: str
     # research: one search each.
     questions: list[str] = []
@@ -47,6 +47,9 @@ class Move(BaseModel):
     # note: its title, and the words to keep.
     note_title: str = ""
     note_body: str = ""
+    # tries: what each try is, and a clearly different direction for each.
+    kind: Literal["words", "page"] = "words"
+    ways: list[str] = []
 
 
 def pasted(request: str, begins: str, ends: str) -> str:

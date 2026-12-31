@@ -270,6 +270,7 @@ class Island(QObject):
         self.frame = Frame(view)
         self.open = False
         self.docked = True
+        self._narrow = 400
         self.dock_changed: Callable[[], None] = lambda: None
         self.shape = QRectF()
         self._pill = QRectF()
@@ -309,10 +310,21 @@ class Island(QObject):
             self.docked = now
             self.dock_changed()
 
+    def widen(self, wide: bool) -> None:
+        """Room to stand several answers side by side, and back again after."""
+        now = self.frame.geometry()
+        if wide:
+            self._narrow = now.width()
+        width = 960 if wide else self._narrow
+        box = QRect(now.center().x() - width // 2, now.y(), width, now.height())
+        self.frame.setGeometry(on_screen(box))
+
     def fold(self) -> None:
         if not self.open or self.busy():
             return
         self.open = False
+        if self.frame.width() > 700:
+            self.widen(False)
         self.frame.remember()
         # The pill goes to where the panel is now, so that it drops down from there next time.
         box = self.frame.geometry()

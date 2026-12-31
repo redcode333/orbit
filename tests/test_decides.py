@@ -139,7 +139,7 @@ async def test_a_looked_up_word_written_into_a_program_is_not_saved() -> None:
 def test_the_moves_the_model_can_make_are_in_its_schema() -> None:
     from orbit.think import Move
 
-    wanted = {"reply", "research", "build", "ask", "check", "files", "note"}
+    wanted = {"reply", "research", "build", "ask", "check", "files", "note", "tries"}
     assert set(
         json.loads(json.dumps(Move.model_json_schema()))["properties"]["action"]["enum"]
     ) == (wanted)

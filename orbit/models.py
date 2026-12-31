@@ -49,6 +49,8 @@ class Brief(Frozen):
     language: str = ""
     # "read" to answer from the owner's Box files, or a write to agree to, as JSON.
     files: str = ""
+    # "words" or "page": one of several answers for the owner to pick from.
+    tries: str = ""
 
 
 class TaskSpec(Frozen):

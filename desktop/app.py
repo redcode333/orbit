@@ -120,7 +120,7 @@ class Page(QWebEnginePage):
         sourceID: str,
     ) -> None:
         # How the panel's fold and close buttons reach the window. Only our page is loaded here.
-        if message in ("orbit-app:fold", "orbit-app:quit"):
+        if message in ("orbit-app:fold", "orbit-app:quit", "orbit-app:wide", "orbit-app:narrow"):
             self.asked.emit(message.removeprefix("orbit-app:"))
 
     def _ours(self, url: QUrl) -> bool:
@@ -301,6 +301,8 @@ class Orbit(QObject):
     def ask_window(self, what: str) -> None:
         if what == "quit":
             QGuiApplication.quit()
+        elif what in ("wide", "narrow"):
+            self.island.widen(what == "wide")
         else:
             self.island.fold()
 

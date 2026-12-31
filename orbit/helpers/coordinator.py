@@ -53,6 +53,7 @@ from orbit.states import TaskState
 from orbit.store import name_of
 from orbit.think import MOST_QUESTIONS, Move, cited, composed, pasted, shown, unwritten
 from orbit.tools import Tool, find_tool
+from orbit.tries import PICK, TRIES, Tried
 from orbit.visitor import VISITOR
 
 FIX_ROUNDS = 3
@@ -293,6 +294,8 @@ class Swarm:
             named = list(dict.fromkeys([*kept.looked_up, *plan.looked_up]))
             update = {"looked_up": named, "program_only": kept.program_only}
             return await self._searched(job, plan.model_copy(update=update), facts, brief)
+        if Role.BUILDER in last and _latest(job, Role.BUILDER)[0].brief.tries:
+            return self._offer(job)
         builders = _results(job, Role.BUILDER)
         if Role.BUILDER in last:
             if not builders:
@@ -353,6 +356,8 @@ class Swarm:
             return self._box(job, move)
         if move.action == "build":
             return await self._start(job, move, facts)
+        if move.action == "tries":
+            return self._tries(job, move.kind, move.ways, job.request)
         if move.action == "research":
             if may_search:
                 return self._research(job, move)
@@ -369,6 +374,60 @@ class Swarm:
         if not move.reply.strip():
             return _unanswered("the model gave none.")
         return Decision(next=Next.DONE, summary=composed(move, pages, bool(looked), said))
+
+    # Several answers, and the owner picks
+
+    def _tries(self, job: JobView, kind: str, ways: Sequence[str], goal: str) -> Sequence[TaskSpec]:
+        ways = [w.strip()[:200] for w in ways if w.strip()] or ["plain and simple"]
+        count = 1 if VISITOR.get() else TRIES
+        return tuple(
+            _spec(
+                "builder",
+                n,
+                job.round + 1,
+                Brief(
+                    goal=goal,
+                    bring_back="one answer",
+                    stop_when="you have it",
+                    tries=kind,
+                    approach=ways[(n - 1) % len(ways)],
+                ),
+            )
+            for n in range(1, count + 1)
+        )
+
+    def _offer(self, job: JobView) -> Sequence[TaskSpec] | Question | Decision:
+        """Show what passed, and act on what the owner says about it."""
+        made = [Tried.model_validate_json(f.text) for f in _results(job, Role.BUILDER)]
+        tasks = _latest(job, Role.BUILDER)
+        if not made:
+            why = next((t.why for t in tasks if t.why), "nothing usable was made")
+            return _unanswered(why)
+        # The same thing twice is offered once.
+        made = list({t.body: t for t in made}.values())
+        said = [a.answer.strip() for a in job.answers if a.question == PICK]
+        # A reply given to this round of tries: each round asks at most once.
+        rounds = len({t.round for t in job.tasks if t.helper == Role.BUILDER})
+        if VISITOR.get() or (len(made) == 1 and not said):
+            # A design is looked at on its card, not read as code.
+            only = made[0]
+            said = only.body if only.kind == "words" else "Here is your design."
+            return Decision(next=Next.DONE, summary=said)
+        if len(said) < rounds:
+            return Question(text=PICK)
+        reply = said[rounds - 1]
+        # Keep sends the number of the card; anything else is a change that is wanted.
+        if reply.isdigit() and 1 <= int(reply) <= len(made):
+            kept = made[int(reply) - 1]
+            said = f"You picked {kept.title}."
+            if kept.kind == "words":
+                said += f"\n\n{kept.body}"
+            return Decision(next=Next.DONE, summary=said)
+        if rounds > MOST_QUESTIONS:
+            return Decision(next=Next.DONE, summary="I have made all the rounds I can.")
+        goal = f"{job.request}\nThe owner then asked for this change: {reply[:1000]}"
+        ways = [t.brief.approach for t in tasks]
+        return self._tries(job, tasks[0].brief.tries, ways, goal)
 
     def _box(self, job: JobView, move: Move) -> Sequence[TaskSpec] | Decision:
         """The owner's Box. Plain code, not the model, decides who may reach it."""

@@ -12,6 +12,7 @@ from orbit.helpers.files import Answered
 from orbit.helpers.results import Built, Cases, Facts, Judged
 from orbit.memory.secrets import looks_secret
 from orbit.models import Event, Role
+from orbit.tries import PICK, Tried
 from orbit.wording import OURS, answered, failed, public_text
 
 # Who a message is from, as the panel numbers its faces.
@@ -27,7 +28,9 @@ SAVED = {
 }
 
 
-def _parsed[T: (Facts, Built, Cases, Judged, Answered)](shape: type[T], text: str) -> T | None:
+def _parsed[T: (Facts, Built, Cases, Judged, Answered, Tried)](
+    shape: type[T], text: str
+) -> T | None:
     try:
         return shape.model_validate_json(text)
     except ValueError:
@@ -50,6 +53,8 @@ class _View:
         self.ranking: Judged | None = None
         self.watched = ""
         self.mail: dict[str, str] | None = None
+        # The newest set of answers to pick from.
+        self.tries: list[dict[str, str]] = []
         # The rules Orbit chose, gathered into one message.
         self.rules: list[str] = []
         self.rules_message: dict[str, Any] = {}
@@ -96,6 +101,8 @@ class _View:
                 if said:
                     self.post(ORBIT, said, self.text(data.get("why")))
             case "task_added" if data.get("helper") in KINDS and name:
+                if data.get("helper") == Role.BUILDER:
+                    self.tries = []  # a new round of them replaces the last
                 self.helpers[name] = {"name": name, "kind": KINDS[Role(str(data["helper"]))]}
                 self.helpers[name]["face"] = "idle"
                 self.tasks[task] = name
@@ -261,6 +268,11 @@ class _View:
             found = "\n".join(f"{p.title}\n{p.url}" for p in facts.pages) or facts.links
             self.face(name, "found")
             self.post(SCOUT, f"Found {len(facts.pages)} pages.", self.text(found), "found", name)
+        elif role == Role.BUILDER and (tried := _parsed(Tried, text)):
+            body = self.text_of_program(tried.body)
+            made = {"title": self.text(tried.title), "body": body, "kind": tried.kind}
+            self.tries.append(made)
+            self.post(BUILDER, f"My try: {made['title']}.", name=name)
         elif role == Role.BUILDER and (built := _parsed(Built, text)):
             detail = self.text(built.changed) + "\n\n" + built.program
             said = f"My program passes {built.passed} of {built.total} examples."
@@ -314,6 +326,8 @@ class _View:
             "messages": self.messages,
             "question": question,
             "mail": self.mail,
+            "tries": self.tries,
+            "picking": bool(question and question["text"] == PICK),
         }
 
 

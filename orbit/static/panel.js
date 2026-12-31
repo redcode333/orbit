@@ -74,6 +74,7 @@ function ui(){
   /* In the app the logo already says the name; the line under it is only for news. */
   $('#tt').hidden=!$('#mark').hidden&&$('#tt').textContent==='Orbit';
   orb(st==='need'?'need':st==='work'?'work':st==='done'?'done':st==='bad'?'found':'idle');
+  tries(j);
   sync(j?j.helpers:idleTeam(),j?j.id:'team');
   $('#banner').hidden=!rp;
   if(rp)$('#banner').textContent=`Replay of a real run recorded ${rp.recorded}. No AI is used.`;
@@ -105,6 +106,24 @@ function list(){
     if(b.dataset.f!==f+lead){b.dataset.f=f+lead;b.firstChild.innerHTML=body(lead,f)}
     b.querySelector('u').textContent=x.request;b.querySelector('small').textContent=x.say;b.onclick=()=>{open_job(x.id)}});
   while(L.children.length>show.length)L.lastChild.remove()}
+/* Several answers side by side. A page is shown where nothing in it can run. */
+let triedAs='';
+function tries(j){
+  const list=!rp&&j&&j.tries?j.tries:[],key=list.length?j.id+j.picking+JSON.stringify(list):'';
+  $('#w').classList.toggle('picking',!!list.length&&!view);$('#tries').hidden=!list.length||!!view;
+  if(P.has('app')&&!!triedAs!==!!key)console.log(key?'orbit-app:wide':'orbit-app:narrow');
+  if(key===triedAs)return;triedAs=key;
+  $('#tries').replaceChildren(...list.map((t,i)=>{
+    const card=document.createElement('article'),head=document.createElement('b');head.textContent=t.title;
+    let body;if(t.kind==='page'){body=document.createElement('iframe');body.sandbox='';body.title=t.title;body.srcdoc=t.body}
+    else{body=document.createElement('p');body.textContent=t.body}
+    card.append(head,body);
+    if(j.picking){const keep=document.createElement('button');keep.type='button';keep.textContent='Keep this one';
+      keep.onclick=()=>post('answer',{answer:String(i+1),task_id:null});card.append(keep)}
+    else{const copy=document.createElement('button');copy.type='button';copy.textContent=t.kind==='page'?'Copy the code':'Copy';
+      copy.onclick=async()=>{try{await navigator.clipboard.writeText(t.body);copy.textContent='Copied'}catch{copy.textContent='Could not copy'}};card.append(copy)}
+    return card}))}
+
 function foot(j){
   const q=$('#q'),go=$('#go'),asking=!!(j&&j.state==='question'),running=!rp&&!!(j&&stOf(j)==='work');
   const off=!!rp||(!me.owner&&!me.visitors);
