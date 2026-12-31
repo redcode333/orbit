@@ -91,3 +91,11 @@ async def test_a_job_comes_from_the_words_and_the_picture_is_only_data(tmp_path:
         silent = {"picture": "", "question": "  "}
         assert (await boss.post("/api/look", json=silent)).status_code == 400
     await engine.close()
+
+
+async def test_a_model_switch_during_a_question_does_not_break_it(tmp_path: Path) -> None:
+    engine = make_engine(tmp_path / "o.db", one_round(spec("a")), scout=asks_once)  # pyright: ignore[reportArgumentType]
+    # A call that belongs to no job has nowhere to note a switch. It must not fail for that.
+    engine._store.job_event("look-abc", "model_switched", model="other")  # pyright: ignore[reportPrivateUsage]
+    assert not engine.events()
+    await engine.close()

@@ -361,8 +361,12 @@ class Store:
             )
 
     def job_event(self, job_id: str, kind: str, **data: str | int | float | None) -> None:
-        """An event from the brain or the memory. Nothing is added to a stopped job."""
-        if self.db.closing or self.state(job_id) == JobState.STOPPED:
+        """An event from the brain or the memory. Nothing is added to a stopped job, or for a
+        call that belongs to no job, such as a question about a circle."""
+        if self.db.closing:
+            return
+        row = self.db.one("select state from jobs where id=?", job_id)
+        if row is None or row["state"] == JobState.STOPPED:
             return
         with self.db.change() as change:
             change.event(job_id, kind, **data)
