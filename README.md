@@ -60,8 +60,8 @@ page and the panel.
 - **A passing result is only as good as the contract.** Tests are written from it. A lighter model
   can write a rule narrower than you meant, so read the rules Orbit says it chose.
 - The Claude, OpenAI and OpenRouter adapters are **not tested live yet**.
-- GitHub pull requests and database moves are not built. Where the site shows them, it calls them
-  concepts.
+- GitHub pull requests are opened only after your Yes, on a repository you name, and are never
+  merged. Database moves are not built.
 - You cannot type to the team while a job is running. You can answer its questions and stop it.
 - A free Gemini key can run out in the middle of a job. The quota resets at midnight Pacific time.
 
@@ -78,8 +78,13 @@ signs in to your own Orbit with your owner key.
 4. Paste your owner key when asked. Windows Credential Manager keeps it. If your Orbit is on a
    Sprite, `uv run python scripts/deploy.py key` copies the key to the clipboard.
 
-- **Talk:** tap Ctrl + Shift (both, released quickly). Tap again to stop. The words appear in the
-  panel's box to fix; press Enter.
+- **Talk:** tap Ctrl + Shift. The words show in the bar as you say them, and are sent when you
+  stop. A question is answered under the bar and read aloud; a job opens the panel. A write still
+  waits for your Yes.
+- **Circle and ask:** hold Ctrl + Shift, draw round something and speak. Only what is inside the
+  line is sent. Text in the picture is never treated as an order, and pictures are not kept.
+- **Esc**, or the cross on the small picture, throws it away. If the microphone or the speech
+  service fails, you can type under the bar instead.
 - **Shortcuts still work:** any other key pressed with Ctrl + Shift is left alone. If your computer
   switches keyboard language on Ctrl + Shift, a tap will do both.
 - **A small bar** with the planet sits on the top edge of the screen. Its sound bars move while it
