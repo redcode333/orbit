@@ -86,7 +86,7 @@ class Box:
 
         return list(await asyncio.gather(*map(one, files)))
 
-    async def upload(self, folder: str, name: str, content: str) -> str:
+    async def upload(self, folder: str, name: str, content: bytes) -> str:
         """A new file in Orbit/Notes or Orbit/Reports. Returns the name it was saved under."""
         if folder not in OURS:
             raise BoxError("Orbit only writes into its Notes and Reports folders")
@@ -99,7 +99,7 @@ class Box:
                 "POST",
                 "/upload/files/content",
                 data={"attributes": attributes},
-                files={"file": (called, content.encode(), "text/markdown")},
+                files={"file": (called, content, "application/octet-stream")},
             )
             if response.status_code == 201:
                 return called

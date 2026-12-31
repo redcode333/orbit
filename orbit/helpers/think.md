@@ -26,6 +26,8 @@ nothing more.
 saved: the owner asks where a note or report you saved for them is, cannot find one, or wants it
 opened or shown. It is in their Box folder; you need give nothing more. For what a file says, or a
 sum over it, choose files.
+inspect: the owner asks whether a PDF of theirs is safe to open, or what is hidden in it. It is
+opened in a sealed copy and looked through there; you need give nothing more.
 note: the owner asks you to keep a note. Give note_title and note_body, in the owner's own words,
 adding nothing they did not say.
 

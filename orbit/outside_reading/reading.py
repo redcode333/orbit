@@ -186,3 +186,22 @@ async def work_folder(copy: SealedCopy, plan: dict[str, object]) -> Worked:
         return Worked.model_validate(await _folder(copy, {"do": "work", "plan": plan}))
     except ValidationError:
         raise OutsideError("nothing readable came back") from None
+
+
+class Probed(BaseModel):
+    """What a PDF could do besides show pages. Counts and site names, never its contents."""
+
+    is_pdf: bool
+    locked: bool
+    read: bool
+    counts: dict[str, int]
+    sites: list[str]
+
+
+async def probe_pdf(copy: SealedCopy, data: bytes) -> Probed:
+    code = {name: _source(name) for name in ("clean.py", "probe.py")}
+    await copy.put({**code, "file.pdf": data})
+    try:
+        return Probed.model_validate(await _run(copy, [READERS, "probe.py", "file.pdf"]))
+    except ValidationError:
+        raise OutsideError("nothing readable came back") from None

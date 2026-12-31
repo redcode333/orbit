@@ -68,12 +68,12 @@ class FakeBox:
         if found_file := re.fullmatch(r"/2\.0/files/(\d+)/content", path):
             return httpx.Response(200, content=self.entries[found_file[1]].data or b"")
         if path == "/upload/files/content":
-            text = request.content.decode("utf-8", "replace")
+            text = request.content.decode("latin-1")
             attributes = json.loads(re.search(r"\{\"name\".*?\}\}", text)[0])  # pyright: ignore
             name, parent = attributes["name"], attributes["parent"]["id"]
             if self.under(name, parent):
                 return httpx.Response(409, json={})
-            content = text.split("Content-Type: text/markdown\r\n\r\n")[1].split("\r\n--")[0]
-            self.add(name, parent, content.encode())
+            _, _, rest = request.content.partition(b"application/octet-stream\r\n\r\n")
+            self.add(name, parent, rest.rpartition(b"\r\n--")[0])
             return httpx.Response(201, json={})
         return httpx.Response(403, json={"error": "not supported"})

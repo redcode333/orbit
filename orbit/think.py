@@ -36,6 +36,7 @@ class Move(BaseModel):
         "files",
         "note",
         "saved",
+        "inspect",
         "tries",
         "skills",
         "pr",

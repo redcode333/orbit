@@ -8,6 +8,7 @@ from orbit.box import Box, BoxError
 from orbit.github import GitHub, GitHubError, Proposal
 from orbit.memory.secrets import looks_secret
 from orbit.models import Frozen
+from orbit.sheet import excel
 
 
 class Write(Frozen):
@@ -16,6 +17,8 @@ class Write(Frozen):
     folder: str
     name: str
     content: str
+    # An Excel sheet instead of text: its rows. `content` then says what is in it, to be read.
+    rows: tuple[tuple[str | float, ...], ...] = ()
 
     def shown(self) -> str:
         return (
@@ -29,7 +32,8 @@ async def carry_out(write: Write, box: Box) -> str:
     if looks_secret(write.content) or looks_secret(write.name):
         return "I did not write it: it looks like it holds a key."
     try:
-        name = await box.upload(write.folder, write.name, write.content)
+        data = excel(write.rows) if write.rows else write.content.encode()
+        name = await box.upload(write.folder, write.name, data)
     except BoxError as error:
         return f"I could not write it: {error}."
     return f"Saved {name} in Box, folder Orbit/{write.folder}."

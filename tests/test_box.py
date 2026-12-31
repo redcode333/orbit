@@ -18,6 +18,7 @@ from orbit.brain.provider import Ask
 from orbit.bridge.forwarder import BOX
 from orbit.helpers.files import OWNER_ONLY, number, pending
 from orbit.models import Role
+from orbit.sheet import excel
 from orbit.states import JobState
 from orbit.view import view
 
@@ -145,9 +146,9 @@ async def test_box_only_writes_into_its_own_folders_and_follows_only_box() -> No
     fake = FakeBox()
     box = fake.client()
     with pytest.raises(BoxError):
-        await box.upload("", "a.md", "x")
-    assert await box.upload("Notes", "a.md", "x") == "a.md"
-    assert await box.upload("Notes", "a.md", "x") == "a (2).md"
+        await box.upload("", "a.md", b"x")
+    assert await box.upload("Notes", "a.md", b"x") == "a.md"
+    assert await box.upload("Notes", "a.md", b"x") == "a (2).md"
     assert not {m for m, _ in fake.calls} - {"POST", "GET"}
 
     def elsewhere(request: httpx.Request) -> httpx.Response:
@@ -218,3 +219,96 @@ async def test_a_saved_note_can_be_found_and_opened(world: World) -> None:
     # Newest first, and a number that is not on the list is nothing.
     assert "1. Notes/Hackathon Ideas" in asked[0]
     assert "Shopping" not in job.summary
+
+
+def pdf(*tricks: str) -> bytes:
+    """A one-page PDF, with real tricks in it if asked for."""
+    from pypdf import PdfWriter
+    from pypdf.annotations import Link
+    from pypdf.generic import DictionaryObject, NameObject, TextStringObject
+
+    made = PdfWriter()
+    made.add_blank_page(200, 200)
+    if "script" in tricks:
+        names = {"/S": NameObject("/JavaScript"), "/JS": TextStringObject("app.alert(1)")}
+        script = DictionaryObject({NameObject(k): v for k, v in names.items()})
+        made.root_object[NameObject("/OpenAction")] = made._add_object(script)  # pyright: ignore
+    if "attached" in tricks:
+        made.add_attachment("run.exe", b"MZ")
+    if "link" in tricks:
+        made.add_annotation(0, Link(rect=(0, 0, 50, 50), url="https://pay.example/now"))
+    if "launch" in tricks:
+        action = {NameObject("/S"): NameObject("/Launch"), NameObject("/F"): TextStringObject("x")}
+        made.root_object[NameObject("/OpenAction")] = DictionaryObject(action)
+    if "locked" in tricks:
+        made.encrypt("secret")
+    out = io.BytesIO()
+    made.write(out)
+    return out.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("data", "says", "never"),
+    [
+        (pdf(), "found nothing in bill.pdf", "Be careful"),
+        (pdf("link"), "It links to pay.example.", "Be careful"),
+        (pdf("script"), "it has scripts inside", "found nothing"),
+        (pdf("attached"), "other files are hidden in it", "found nothing"),
+        (pdf("launch"), "it tries to start another program", "found nothing"),
+        (pdf("locked"), "locked with a password", "found nothing"),
+        (b"MZ not a pdf at all", "it is not one", "found nothing"),
+        (b"%PDF-1.7 broken /JavaScr#69pt here", "it has scripts inside", "found nothing"),
+        (b"%PDF-1.7 nothing else", "could not read all of it", "found nothing"),
+    ],
+)
+async def test_a_pdf_is_looked_through_before_it_is_opened(
+    world: World, data: bytes, says: str, never: str
+) -> None:
+    world.box.add("bill.pdf", world.box.folder("Orbit"), data)
+    world.script.moves = [move("inspect")]
+    job = await world.finish("is this PDF okay to open?")
+    assert job.state == JobState.DONE
+    assert job.summary is not None
+    assert says in job.summary
+    assert never not in job.summary
+    if "locked" not in says and "not one" not in says and "read all" not in says:
+        assert "cannot prove a file is safe" in job.summary
+
+
+async def test_with_no_pdf_in_the_folder_it_says_where_to_put_one(world: World) -> None:
+    world.script.moves = [move("inspect")]
+    job = await world.finish("is this PDF okay to open?")
+    assert job.state == JobState.FAILED
+    assert "Orbit folder in Box" in (job.why or "") + (job.summary or "")
+
+
+async def test_an_excel_sheet_is_written_only_after_yes(world: World) -> None:
+    import openpyxl
+
+    fill(world.box, samples(50))
+    world.script.sum = plan(sheet=True)
+    world.script.moves = [move("files")]
+    job_id = world.engine.submit("average monthly sales, as an Excel file").id
+    await reach(world.engine, job_id, JobState.WAITING_FOR_YOU)
+    assert not [
+        e for e in world.box.entries.values() if e.name.endswith(".xlsx") and "Aver" in e.name
+    ]
+    assert await world.engine.yes(job_id)
+    await reach(world.engine, job_id, JobState.DONE)
+    (sheet,) = [e for e in world.box.entries.values() if e.name.startswith(LABEL)]
+    assert sheet.name.endswith(".xlsx")
+    assert sheet.data is not None
+    rows = list(openpyxl.load_workbook(io.BytesIO(sheet.data)).worksheets[0].values)
+    assert rows[0] == ("Month", "Total")
+    assert isinstance(rows[1][1], int | float)
+    assert rows[-2][0] == LABEL
+
+
+def test_a_cell_in_a_sheet_is_never_a_formula() -> None:
+    import openpyxl
+
+    made = excel([("=1+1", 2.5), ("a <b> & c",)])
+    sheet = openpyxl.load_workbook(io.BytesIO(made)).worksheets[0]
+    assert [c.data_type for c in next(iter(sheet.iter_rows()))] == ["s", "n"]
+    assert sheet["A1"].value == "=1+1"
+    assert sheet["A2"].value == "a <b> & c"
