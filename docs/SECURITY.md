@@ -22,7 +22,7 @@ and where it stops.
 | --- | --- | --- |
 | Watch the replay | Yes | Yes |
 | Start jobs | A few small ones a day | Yes |
-| See a visitor's or owner's jobs and memory | Only their own | Only their own |
+| See jobs and memory | Only their own | Only their own |
 | Box, GitHub, voice, circling, past chats | No | Yes |
 | Change settings, forget memory, approve | No | Yes |
 
