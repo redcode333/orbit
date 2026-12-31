@@ -99,8 +99,12 @@ class Board:
                 now(),
             )
         store.job_event(job_id, "finding_shared", name=author, text=text, proven=int(proven))
-        # Only a proven fix is worth keeping for other jobs.
-        if proven and self.memory:
+        # Only a proven fix is worth keeping for other jobs, and only from a job that read
+        # nothing of anybody else's: its cases could carry their words into later jobs.
+        outside = store.db.one(
+            "select 1 from tasks where job_id=? and helper=?", job_id, Role.SCOUT
+        )
+        if proven and not outside and self.memory:
             try:
                 if await self.memory.save(record, self._relate(job_id)):
                     store.job_event(

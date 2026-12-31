@@ -51,7 +51,8 @@ class Pinecone:
         raise MemoryDown("the index did not become ready")
 
     async def upsert(self, space: str, record: Record) -> None:
-        document = record.model_dump(exclude={"id"}, exclude_none=True)
+        unset = {"id"} if record.about else {"id", "about"}
+        document = record.model_dump(exclude=unset, exclude_none=True)
         body = {"documents": [{"_id": record.id, **document}]}
         await self._documents(space, "upsert", body)
 

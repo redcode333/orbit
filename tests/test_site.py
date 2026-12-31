@@ -226,3 +226,25 @@ async def test_a_visitors_job_runs_as_that_visitor(tmp_path: Path) -> None:
     assert sorted(seen) == ["", "abcd"]
     assert VISITOR.get() == ""
     await engine.close()
+
+
+async def test_only_the_owner_deletes_a_memory(tmp_path: Path) -> None:
+    memory = Memory(LocalMemory(), "abc123")
+    kept = Record.new(text="keep it short", kind=Kind.LIKES, job_id="j", source="t", proven=False)
+    await memory.save(kept)
+    engine = make_engine(tmp_path / "o.db", one_round(spec("a")), scout=asks_once)  # pyright: ignore[reportArgumentType]
+    app = create_app(engine, KEY, memory=memory)
+    add_site(app, engine, KEY, Limits(), memory=memory, options=SiteOptions(visitors=True))
+    path = f"/api/memory/likes/{kept.id}"
+    async with serving(app) as url:
+        async with person(url) as visitor:
+            assert (await visitor.delete(path)).status_code == 403
+            assert "keep it short" not in (await visitor.get("/api/memory")).text
+        async with owner(url) as boss:
+            (item,) = (await boss.get("/api/memory")).json()["items"]
+            assert (item["id"], item["text"]) == (kept.id, "keep it short")
+            async with httpx.AsyncClient(base_url=url, cookies=boss.cookies) as other_site:
+                assert (await other_site.delete(path)).status_code == 403
+            assert (await boss.delete(path)).status_code == 200
+            assert (await boss.get("/api/memory")).json()["items"] == []
+    await engine.close()

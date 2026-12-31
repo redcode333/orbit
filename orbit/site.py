@@ -35,6 +35,7 @@ from orbit.memory.memory import Memory
 from orbit.memory.record import Kind, MemoryDown
 from orbit.models import Event
 from orbit.states import FINISHED_JOBS, JobState
+from orbit.store import UnknownJob
 from orbit.view import replay, view
 
 STATIC = Path(__file__).parent / "static"
@@ -197,6 +198,9 @@ class Sessions:
                 return False, name
             case _:
                 return False, ""
+
+
+MOST_SHOWN = 30
 
 
 def add_site(
@@ -448,7 +452,7 @@ def add_site(
         brain.option("always_all", "1" if new.always_all else "0")
         return await team_of(who)
 
-    # What is remembered. Reading only: forgetting is the owner's, through the owner API.
+    # What is remembered. Everybody reads their own; only the owner deletes.
 
     @api.get("/memory")
     async def remembered(who: Annotated[Caller, Depends(caller)]) -> dict[str, Any]:
@@ -456,15 +460,37 @@ def add_site(
             return {"off": True, "items": []}
         own = memory if who.owner else memory.visitor(who.visitor)
         try:
-            items = [
-                {"kind": kind, "text": record.text}
-                for kind in (Kind.LESSONS, Kind.TOOLS, Kind.LIKES)
-                for record in (await own.every(kind))[:5]
-                if record.replaced_by is None
-            ]
+            items: list[dict[str, str]] = []
+            for kind in (Kind.LESSONS, Kind.TOOLS, Kind.LIKES):
+                current = [r for r in await own.every(kind) if r.replaced_by is None]
+                for record in current[: MOST_SHOWN if who.owner else 5]:
+                    item = {"kind": str(kind), "text": record.text}
+                    if who.owner:
+                        item |= {"id": record.id, "job": asked_for(record.job_id)}
+                        item["file"] = record.about
+                    items.append(item)
         except MemoryDown:
             return {"off": True, "items": []}
         return {"off": False, "items": items}
+
+    def asked_for(job_id: str) -> str:
+        """The request a memory came from, if this Orbit still has that job."""
+        try:
+            return engine.job(job_id).request[:120]
+        except UnknownJob:
+            return ""
+
+    @api.delete("/memory/{kind}/{record_id}")
+    async def forget(
+        kind: Kind, record_id: str, who: Annotated[Caller, Depends(owner_only)]
+    ) -> dict[str, bool]:
+        if memory is None:
+            raise HTTPException(404, "There is no memory here.")
+        try:
+            await memory.forget(kind, record_id)
+        except MemoryDown:
+            raise HTTPException(503, "Memory cannot be reached.") from None
+        return {"deleted": True}
 
     # The recorded run. It asks no AI: it only reads the file.
 

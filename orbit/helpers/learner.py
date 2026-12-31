@@ -25,13 +25,17 @@ class Learner:
         store = self.brain.store
         await self._save(job, Kind.WORK, f"{job.request} (ended {job.state})")
         for answer in job.answers:
-            liked = f"Asked '{answer.question}', the owner said: {answer.answer}"
+            # Only the owner's own words: a question may quote a page.
+            liked = f"For '{job.request[:300]}', the owner said: {answer.answer}"
             await self._save(job, Kind.LIKES, liked)
         judged = next(
             (
                 (task, Judged.model_validate_json(task.result))
                 for task in reversed(job.tasks)
-                if task.helper == Role.JUDGE and task.state == TaskState.DONE and task.result
+                if task.helper == Role.JUDGE
+                and not task.brief.script
+                and task.state == TaskState.DONE
+                and task.result
             ),
             None,
         )

@@ -168,8 +168,23 @@ async function dopen(i){fan(false);shut();const d=dsel=DK[i];$('#dn').textConten
   const e=$('#dc'),x=d.x/372*$('#w').clientWidth,w=268,l=Math.max(12,Math.min($('#w').clientWidth-w-12,x-w/2));e.style.left=l+'px';e.style.setProperty('--ax',(x-l)+'px');e.style.top='auto';e.style.bottom=($('#w').clientHeight-48-(d.y-30)/372*$('#w').clientWidth)+'px';e.classList.add('on');
   if(!d.on||rp)return;
   $('#dd').textContent='Looking…';
-  try{const m=await api('GET','/api/memory');if(dsel!==d)return;const k={lessons:'Lesson',tools:'Program',likes:'Your answer'};$('#dd').textContent=m.off?'Memory cannot be reached.':m.items.length?m.items.slice(0,4).map(x=>`${k[x.kind]}: ${x.text.slice(0,120)}`).join('\n'):'Nothing remembered yet.'}
+  try{const m=await api('GET','/api/memory');if(dsel!==d)return;remembered(m)}
   catch(err){if(dsel===d)$('#dd').textContent=err.message}}
+/* What is remembered. The owner can delete any of it: a second press does it. */
+function remembered(m){
+  const k={lessons:'Lesson',tools:'Program',likes:'Your answer'},P=$('#dd');
+  P.textContent=m.off?'Memory cannot be reached.':m.items.length?'':'Nothing remembered yet.';
+  if(m.off)return;
+  m.items.slice(0,me.owner?30:4).forEach(x=>{const row=document.createElement('span');row.className='mem';
+    const text=document.createElement('span');text.textContent=`${k[x.kind]}: ${x.text.slice(0,120)}`;
+    const from=[x.job&&`job: ${x.job}`,x.file&&`file: ${x.file}`].filter(Boolean).join(' · ');
+    if(from){const s=document.createElement('small');s.textContent=from;text.append(s)}
+    row.append(text);
+    if(me.owner&&x.id){const b=document.createElement('button');b.type='button';b.textContent='Delete';
+      b.onclick=async()=>{if(b.textContent==='Delete'){b.textContent='Sure?';return}b.disabled=true;
+        try{await api('DELETE',`/api/memory/${x.kind}/${x.id}`);row.remove()}catch(err){b.disabled=false;b.textContent=err.message}};
+      row.append(b)}
+    P.append(row)})}
 $('#docks').onclick=e=>{const g=e.target.closest('.dk');g&&dopen(+g.dataset.i)};$('#docks').onkeydown=e=>{const g=e.target.closest('.dk');if(g&&(e.key==='Enter'||e.key===' ')){e.preventDefault();dopen(+g.dataset.i)}};addEventListener('pointerdown',e=>{if(dsel&&!e.target.closest('#dc,.dk'))dshut()});
 
 $('#cx').onclick=()=>save();$('#sm').onclick=()=>save();
@@ -179,6 +194,8 @@ $('#add').onclick=()=>fan(!$('#fan').classList.contains('on'));
 function fanState(){[...$('#fan').children].forEach((b,k)=>{if(k<3)b.disabled=(team.roles[NAMES[k]]?.count||1)>5})}
 [0,1,2,3].forEach(k=>{const b=document.createElement('button');b.type='button';b.innerHTML=`<svg viewBox="-26 -26 52 52" aria-hidden="true">${body(k,k===3?'done':'work').replace(/<g transform="translate\(15 -15\).*?<\/g><\/g>/,'')}</svg>${k===3?'Auto':K[k].n}`;b.setAttribute('aria-label',k===3?'Let Orbit pick how many helpers a job needs':'Add a '+K[k].n);
   b.onclick=async()=>{if(k===3){await change('/api/auto',{always_all:false});note='Orbit will use only as many as a job needs.';fan(false);return ui()}const role=NAMES[k],n=team.roles[role]?.count||1;if(n<6)await change('/api/team/'+role,{count:n+1});fanState()};$('#fan').append(b)});
+/* Enter sends. Shift+Enter starts a new line, and a pasted program keeps its lines. */
+$('#q').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('#ask').requestSubmit()}};
 $('#ask').onsubmit=e=>{e.preventDefault();fan(false);shut();const j=job(),v=$('#q').value.trim();
   if(rp)return;
   if(j&&stOf(j)==='work')return post('stop');

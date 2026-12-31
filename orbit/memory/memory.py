@@ -71,8 +71,9 @@ class Memory:
     async def save(self, record: Record, judge: Judge | None = None) -> bool:
         """False if memory is down.
 
-        A related old lesson is joined into the new one. Where two disagree the proven one wins.
-        Either way the newer keeps a link to what it replaced.
+        A related old lesson is joined into the new one. Where two disagree the proven one wins,
+        and nothing unproven ever replaces something proven. Lessons about different files are
+        left alone. Otherwise the newer keeps a link to what it replaced.
         """
         _check(record.text, record.source, record.data)
         async with self._saving:
@@ -81,19 +82,18 @@ class Memory:
     async def _save(self, record: Record, judge: Judge | None) -> bool:
         try:
             if judge and record.kind == Kind.LESSONS:
-                old = await self._similar(record)
+                old = [r for r in await self._similar(record) if r.about == record.about]
                 relation = await judge(record.text, old) if old else None
                 match = next((r for r in old if relation and r.id == relation.id), None)
-                if relation and match:
-                    if relation.how == "contradicts" and match.proven and not record.proven:
+                if relation and match and match.proven and not record.proven:
+                    # What was only said is kept beside what was proven, or not at all.
+                    if relation.how == "contradicts":
                         return True
+                elif relation and match:
                     update: dict[str, object] = {"replaces": match.id}
                     if relation.how == "related" and relation.merged:
                         _check(relation.merged)
-                        update |= {
-                            "text": relation.merged,
-                            "proven": record.proven and match.proven,
-                        }
+                        update["text"] = relation.merged
                     await self.replace(match, record.model_copy(update=update))
                     return True
             await self._write(record)

@@ -29,9 +29,13 @@ class Record(Frozen):
     replaced_by: str | None = None
     # What goes with the text and is not searched, such as a tool's program and cases.
     data: str = ""
+    # The file it is about, if it came from a job on a file. Lessons never cross files.
+    about: str = ""
 
     @classmethod
-    def new(cls, *, text: str, kind: Kind, job_id: str, source: str, proven: bool) -> "Record":
+    def new(
+        cls, *, text: str, kind: Kind, job_id: str, source: str, proven: bool, about: str = ""
+    ) -> "Record":
         return cls(
             id=secrets.token_hex(12),
             text=text,
@@ -40,6 +44,7 @@ class Record(Frozen):
             time=now(),
             source=source,
             proven=proven,
+            about=about,
         )
 
 
