@@ -90,6 +90,8 @@ signs in to your own Orbit with your owner key.
 - **A small bar** with the planet sits on the top edge of the screen. Its sound bars move while it
   listens. Click it and the panel drops down from it; drag it to move it. Right-click it to
   minimise or close.
+- **Past chats** are behind the speech-bubble button. The words of what you asked and what Orbit
+  answered are kept on your Orbit; pictures are not.
 - **The panel** moves by the empty part of its header and resizes from any edge or corner. It
   keeps its size, and the bar goes to where you left it.
 

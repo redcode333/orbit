@@ -11,6 +11,7 @@ from PySide6.QtGui import (
     QCursor,
     QDesktopServices,
     QGuiApplication,
+    QImage,
     QKeyEvent,
     QPainter,
     QPaintEvent,
@@ -215,7 +216,7 @@ class Trail(QWidget):
             left = max(0.0, 1 - (now - born) / FADE_SECONDS)
             colour = QColor(255, 182, 72, int(255 * left))
             cap = Qt.PenCapStyle.RoundCap
-            painter.setPen(QPen(colour, 4, Qt.PenStyle.SolidLine, cap))
+            painter.setPen(QPen(colour, 5, Qt.PenStyle.SolidLine, cap))
             painter.drawLine(a, b)
         painter.end()
 
@@ -261,6 +262,8 @@ class Orbit(QObject):
         self.words: str | None = None
         self.picture: bytes | None = None
         self.capturing = False
+        # The screen as it was when the drawing began, so that the line is not in the picture.
+        self.before: tuple[QRect, QImage] | None = None
         self.typing: Typing | None = None
         self.turn = 0
         self._began = False
@@ -442,8 +445,11 @@ class Orbit(QObject):
         was = self.gesture.state
         found = self.gesture.step(ctrl, shift, other, (at.x(), at.y()), time.monotonic())
         # The microphone opens as the drawing starts, so you can talk while you draw.
-        if was != "drawing" and self.gesture.state == "drawing" and not self.talking:
-            self.start_talk()
+        if was != "drawing" and self.gesture.state == "drawing":
+            if not self.talking:
+                self.start_talk()
+            self._clear()
+            self.before = self.photograph(self.gesture.points[0])
         self._draw(at)
         if isinstance(found, gesture.Tap):
             if self.talking:
@@ -451,12 +457,10 @@ class Orbit(QObject):
             else:
                 self.start_talk()
         elif isinstance(found, gesture.Circle):
-            self._clear()
-            self.capturing = True
-            # Give the screen a moment to repaint without our line on it.
-            turn = self.turn
-            QTimer.singleShot(120, lambda: self.capture(found.points, turn))
+            self.capture(found.points)  # the line stays, and fades by itself
         elif was == "drawing" and self.gesture.state != "drawing":
+            self.before = None
+            self._clear()
             self.cancel()  # a shortcut, or too small to be a circle
 
     def _draw(self, at: QPoint) -> None:
@@ -482,21 +486,29 @@ class Orbit(QObject):
             trail.deleteLater()
         self.trails = []
 
-    def capture(self, points: tuple[gesture.Point, ...], turn: int) -> None:
-        self.capturing = False
-        if turn != self.turn:
-            return  # thrown away before the picture was taken
-        screen = QGuiApplication.screenAt(QPoint(*points[0])) or QGuiApplication.primaryScreen()
-        place = screen.geometry()
+    def photograph(self, at: gesture.Point) -> tuple[QRect, QImage]:
+        """The screen under the mouse. Held in memory only until the circle is finished."""
+        screen = QGuiApplication.screenAt(QPoint(*at)) or QGuiApplication.primaryScreen()
+        return screen.geometry(), screen.grabWindow(0).toImage()
+
+    def capture(self, points: tuple[gesture.Point, ...]) -> None:
+        before, self.before = self.before, None
+        if before is None:
+            return
+        place, whole = before
         across = [x for x, _ in points]
         down = [y for _, y in points]
         box = QRect(QPoint(min(across), min(down)), QPoint(max(across), max(down))) & place
         if box.width() < 2 or box.height() < 2:
             return
-        shot = screen.grabWindow(
-            0, box.x() - place.x(), box.y() - place.y(), box.width(), box.height()
-        ).toImage()
-        ratio = shot.width() / box.width()
+        # The picture has more pixels than the screen has points when Windows enlarges things.
+        ratio = whole.width() / place.width()
+        shot = whole.copy(
+            round((box.x() - place.x()) * ratio),
+            round((box.y() - place.y()) * ratio),
+            round(box.width() * ratio),
+            round(box.height() * ratio),
+        )
         line = [((x - box.x()) * ratio, (y - box.y()) * ratio) for x, y in points]
         circled = picture.circled(shot, line)
         self.picture = picture.png(circled)

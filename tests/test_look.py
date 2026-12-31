@@ -116,3 +116,22 @@ async def test_a_spoken_question_goes_to_the_lightest_model(tmp_path: Path) -> N
     await look(brain, "a", None, "is it?")
     assert asked[0].model == model.catalog.models[-1].name
     await engine.close()
+
+
+async def test_past_chats_are_the_owners_only_and_hold_words_not_pictures(tmp_path: Path) -> None:
+    model = FakeProvider()
+    model.otherwise = lambda ask: json.dumps({"answer": "a chart", "seen": "secret plan"})
+    brain = Brain(model, Limits())
+    engine = make_engine(tmp_path / "o.db", one_round(spec("a")), scout=asks_once)  # pyright: ignore[reportArgumentType]
+    brain.attach(engine._store)  # pyright: ignore[reportPrivateUsage]
+    app = create_app(engine, KEY)
+    add_site(app, engine, KEY, Limits(), brain=brain, options=SiteOptions(visitors=True))
+    async with serving(app) as url:
+        async with owner(url) as boss:
+            await boss.post("/api/look", json={"picture": PICTURE, "question": "what is this?"})
+            chats = (await boss.get("/api/history")).json()
+            assert [(c["request"], c["answer"]) for c in chats] == [("what is this?", "a chart")]
+            assert "secret plan" not in json.dumps(chats)
+        async with person(url) as visitor:
+            assert (await visitor.get("/api/history")).status_code == 403
+    await engine.close()

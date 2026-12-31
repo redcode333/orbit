@@ -36,8 +36,8 @@ let live=[],sel=null,spd=.1,moon=0,last=0,over=false,st='off';
 /* cur is the id of the job on screen, or '' for the team with no job. */
 let cur='',draft=false,rp=null,feedSource=null,ready=false,limited=false,note='';
 /* What had finished before this was opened is not shown until asked for. */
-let past=false;const before_=new Set();
-const tuck=()=>{for(const x of jobs.values())if(!['work','need'].includes(stOf(x)))before_.add(x.id);past=false};
+const before_=new Set();let chatting=null;
+const tuck=()=>{for(const x of jobs.values())if(!['work','need'].includes(stOf(x)))before_.add(x.id);chatting=null};
 const jobs=new Map();
 const NAMES=['scout','builder','breaker'];
 const RUNNING=['queued','planning','working','checking'];
@@ -78,6 +78,7 @@ function ui(){
   $('#tt').hidden=!$('#mark').hidden&&$('#tt').textContent==='Orbit';
   orb(st==='need'?'need':st==='work'?'work':st==='done'?'done':st==='bad'?'found':'idle');
   tries(j);
+  chats();
   sync(j?j.helpers:idleTeam(),j?j.id:'team');
   $('#banner').hidden=!rp;
   if(rp)$('#banner').textContent=`Replay of a real run recorded ${rp.recorded}. No AI is used.`;
@@ -99,10 +100,9 @@ function buttons(j){
   if(j&&j.state==='question')out.push(['Stop',()=>post('stop')]);
   if(!j&&me.replay&&!draft)out.push(['Watch a real run',watch]);
   if(limited&&me.replay&&j)out.push(['Watch the replay',watch]);
-  if(!j&&!past&&before_.size&&!draft)out.push(['Earlier jobs',()=>{past=true;ui()}]);
   act(out)}
 function list(){
-  const L=$('#jobs');let show=rp?[]:newest().filter(x=>past||!before_.has(x.id)).slice(0,2);
+  const L=$('#jobs');let show=rp?[]:newest().filter(x=>!before_.has(x.id)).slice(0,2);
   const c=!rp&&jobs.get(cur);if(c&&!show.includes(c))show=[c,show[0]].filter(Boolean);
   show.forEach((x,i)=>{let b=L.children[i];if(!b){b=document.createElement('button');b.type='button';b.innerHTML='<svg viewBox="-24 -24 48 48" aria-hidden="true"></svg><span><u style="text-decoration:none"></u><small></small></span><i></i>';L.append(b)}
     const s=stOf(x),lead=x.helpers.length?x.helpers[x.helpers.length-1].kind:3,f=s==='need'?'need':s==='work'?'work':s==='bad'?'caught':s==='done'?'done':'idle';
@@ -127,6 +127,26 @@ function tries(j){
     else{const copy=document.createElement('button');copy.type='button';copy.textContent=t.kind==='page'?'Copy the code':'Copy';
       copy.onclick=async()=>{try{await navigator.clipboard.writeText(t.body);copy.textContent='Copied'}catch{copy.textContent='Could not copy'}};card.append(copy)}
     return card}))}
+
+/* What was said before, as a chat: yours on the right, Orbit's on the left. */
+function chats(){
+  const b=$('#past'),box=$('#chats');b.hidden=!me.owner||!!rp;b.setAttribute('aria-pressed',!!chatting);
+  $('#w').classList.toggle('chatting',!!chatting);box.hidden=!chatting;
+  if(!chatting){box.replaceChildren();return}
+  if(box.childElementCount)return;
+  if(!chatting.length){const p=document.createElement('p');p.textContent='Nothing yet.';box.append(p);return}
+  let day='';
+  for(const c of chatting){
+    const when=new Date(c.time).toLocaleDateString([],{day:'numeric',month:'short'});
+    if(when!==day){day=when;const d=document.createElement('time');d.textContent=when;box.append(d)}
+    const mine=document.createElement('div');mine.className='mine';mine.textContent=c.request;box.append(mine);
+    const its=document.createElement(c.id?'button':'div');its.className='its';its.textContent=c.answer||'…';
+    if(c.id){its.type='button';its.onclick=async()=>{try{if(!jobs.has(c.id))take(await api('GET','/api/jobs/'+c.id));before_.delete(c.id);chatting=null;open_job(c.id)}catch(e){note=e.message;chatting=null;ui()}}}
+    box.append(its)}
+  box.scrollTop=box.scrollHeight}
+$('#past').onclick=async()=>{if(chatting){chatting=null;return ui()}
+  try{chatting=await api('GET','/api/history')}catch(e){note=e.message}
+  ui()};
 
 function foot(j){
   const q=$('#q'),go=$('#go'),asking=!!(j&&j.state==='question'),running=!rp&&!!(j&&stOf(j)==='work');

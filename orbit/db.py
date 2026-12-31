@@ -38,6 +38,9 @@ create table if not exists asked(
 create table if not exists shared(
   id integer primary key autoincrement, job_id text not null, author text not null,
   role text not null, text text not null, time text not null);
+create table if not exists talks(
+  id integer primary key autoincrement, words text not null, answer text not null,
+  time text not null);
 create table if not exists given(job_id text primary key, text text not null);
 create table if not exists options(name text primary key, value text not null);
 create table if not exists team(

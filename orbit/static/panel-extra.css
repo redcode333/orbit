@@ -88,3 +88,13 @@ main.o.picking{width:min(960px,calc(100% - 20px));margin-left:auto;margin-right:
 #tries iframe{background:#fff}
 #tries button{height:40px;border-radius:20px;background:#ffb648;color:#111214}
 html.app main.o>#tries{flex:1 1 auto;min-height:0;max-height:none}
+/* Past chats take the place of the team. */
+.chatting :is(#sky,#say,#act,.jobs,#tries,#banner){display:none!important}
+#past svg{width:18px;height:18px}#past[aria-pressed=true]{background:#ffb648;border-color:#ffb648;color:#111214}
+#chats{display:flex;flex-direction:column;gap:6px;padding:8px 12px 12px;height:420px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#ffffff40 transparent}
+#chats>*{flex:none;max-width:84%;font-size:14px;line-height:1.4;text-align:left;white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
+#chats time{align-self:center;color:var(--li);font-size:12px;margin-top:8px}
+#chats .mine{align-self:flex-end;background:#ffb648;color:#111214;padding:7px 12px;border-radius:16px 16px 4px 16px}
+#chats .its{align-self:flex-start;background:var(--nv2);color:#fff;border:0;padding:7px 12px;border-radius:16px 16px 16px 4px;max-height:9.5em;overflow:hidden}
+#chats button.its{cursor:pointer}
+html.app main.o>#chats{flex:1 1 0;min-height:0;height:auto}

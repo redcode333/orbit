@@ -92,6 +92,26 @@ class Store:
             }
         )
 
+    def add_talk(self, words: str, answer: str) -> None:
+        with self.db.change() as change:
+            change.execute(
+                "insert into talks(words, answer, time) values(?,?,?)", words, answer, now()
+            )
+
+    def chats(self, most: int = 40) -> list[dict[str, str]]:
+        """The owner's newest requests and what came of each, oldest first."""
+        jobs = self.db.all(
+            "select id, request, coalesce(summary, why, '') as answer, created as time from jobs"
+            " where id not in (select job_id from visits) order by created desc limit ?",
+            most,
+        )
+        talks = self.db.all(
+            "select '' as id, words as request, answer, time from talks order by id desc limit ?",
+            most,
+        )
+        found = sorted((dict(r) for r in (*jobs, *talks)), key=lambda r: str(r["time"]))
+        return [{k: str(v)[:600] for k, v in r.items()} for r in found[-most:]]
+
     def jobs(self) -> list[JobView]:
         rows = self.db.all("select * from jobs order by created desc, rowid desc")
         return [JobView.model_validate(dict(row)) for row in rows]

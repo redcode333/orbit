@@ -40,8 +40,6 @@ from PySide6.QtWidgets import QMenu, QVBoxLayout, QWidget
 from desktop.art import icon, planet
 
 BLACK = QColor("#111214")
-# The closed bar.
-BLUE = QColor("#1f49b6")
 # The closed bar, and how near the top of the screen it is pulled flush.
 WIDTH, HEIGHT = 224, 34
 SNAP = 24
@@ -51,7 +49,8 @@ QUIET = (4, 8, 12, 8, 4)
 # While words are being said the bar widens to hold them, and grows down for more lines.
 WIDEST, MOST_LINES = 520, 4
 ANSWER_LINES = 9
-WAVES = "#bfe3ff"
+# The most room the picture of what was circled takes.
+THUMB = (72, 48)
 OPEN_MS, FOLD_MS = 420, 260
 # How near the edge of the panel the mouse must be to resize it, and how tall its header is.
 EDGE = 6
@@ -165,11 +164,17 @@ class Pill(QWidget):
         self.picture = picture
         self._fit()
 
+    def _left(self) -> int:
+        """Where the words begin: after the planet, or after the picture."""
+        return 56 if self.picture is None else THUMB[0] + 24
+
     def _fit(self) -> None:
         metrics = self.fontMetrics()
         longest = max((metrics.horizontalAdvance(line) for line in self._lines), default=0)
-        width = max(WIDTH, min(WIDEST, longest + 110))
+        width = max(WIDTH, min(WIDEST, longest + self._left() + 54))
         height = max(HEIGHT, len(self._lines) * metrics.lineSpacing() + 16)
+        if self.picture is not None:
+            height = max(height, THUMB[1] + 10)
         box = QRect(self.middle.x() - width // 2, self.y(), width, height)
         self.setFixedSize(width, height)
         self.move(on_screen(box).topLeft())
@@ -187,21 +192,21 @@ class Pill(QWidget):
         painter.setPen(Qt.PenStyle.NoPen)
         up = docked(self.y(), self.geometry().center())
         wide, high = self.width(), self.height()
-        painter.fillPath(bar_shape(wide, high, up), BLUE)
+        painter.fillPath(bar_shape(wide, high, up), BLACK)
         if self.picture is None:
             planet(painter, QRectF(10, 2, 30, 30), time.monotonic() * 1.1)
         else:
             keep = Qt.AspectRatioMode.KeepAspectRatio
             smooth = Qt.TransformationMode.SmoothTransformation
-            small = self.picture.scaled(40, 26, keep, smooth)
-            painter.drawImage(QPoint(8, 4), small)
+            small = self.picture.scaled(*THUMB, keep, smooth)
+            painter.drawImage(QPoint(12, (high - small.height()) // 2), small)
             # The cross that throws it away.
             painter.setBrush(QColor("#111214"))
             painter.drawEllipse(QRectF(1, 0, 14, 14))
             painter.setPen(QColor("#ffffff"))
             painter.drawText(QRectF(1, 0, 14, 13), Qt.AlignmentFlag.AlignCenter, "\u00d7")
             painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(WAVES))
+        painter.setBrush(QColor(SUN))
         for place, tall in enumerate(self.bars()):
             at = QRectF(wide - 44 + place * 6, (HEIGHT - tall) / 2, 3, tall)
             painter.drawRoundedRect(at, 1.5, 1.5)
@@ -209,7 +214,11 @@ class Pill(QWidget):
         space = self.fontMetrics().lineSpacing()
         for number, line in enumerate(self._lines):
             top = 8 + number * space
-            painter.drawText(QRectF(56, top, wide - 108, space), Qt.AlignmentFlag.AlignLeft, line)
+            painter.drawText(
+                QRectF(self._left(), top, wide - self._left() - 52, space),
+                Qt.AlignmentFlag.AlignLeft,
+                line,
+            )
         painter.end()
 
     def contextMenuEvent(self, event: QContextMenuEvent) -> None:
@@ -235,7 +244,7 @@ class Pill(QWidget):
         if self.cursor().shape() == Qt.CursorShape.ClosedHandCursor:
             self.setCursor(Qt.CursorShape.PointingHandCursor)
             self.rest_at(QPoint(self.x() + self.width() // 2, self.y()))
-        elif self.picture is not None and event.position().x() < 24:
+        elif self.picture is not None and event.position().x() < 24 and event.position().y() < 24:
             self.cancelled()
         else:
             self.clicked()

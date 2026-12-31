@@ -114,6 +114,12 @@ class Engine:
         """The visitor who asked, or empty for the owner."""
         return self._store.whose(job_id)
 
+    def add_talk(self, words: str, answer: str) -> None:
+        self._store.add_talk(words, answer)
+
+    def chats(self) -> list[dict[str, str]]:
+        return self._store.chats()
+
     def jobs_of(self, visitor: str) -> list[JobView]:
         return self._store.jobs_of(visitor)
 
