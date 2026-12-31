@@ -95,7 +95,7 @@ Right-click the bar to stop it starting with Windows.
   service fails, you can type under the bar instead.
 - **Shortcuts still work:** any other key pressed with Ctrl + Shift is left alone. If your computer
   switches keyboard language on Ctrl + Shift, a tap will do both.
-- **A small bar** with the planet sits on the top edge of the screen. Its sound bars move while it
+- **A small tab** with the planet sits on the top edge of the screen. It widens to a bar while it
   listens. Click it and the panel drops down from it; drag it to move it. Right-click it to
   minimise or close.
 - **Past chats** are behind the speech-bubble button. The words of what you asked and what Orbit

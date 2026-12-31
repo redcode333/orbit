@@ -39,8 +39,10 @@ from PySide6.QtWidgets import QMenu, QVBoxLayout, QWidget
 from desktop.art import icon, planet
 
 BLACK = QColor("#111214")
-# The closed bar, and how near the top of the screen it is pulled flush.
+# The closed bar while it has something to show, and how near the top of the screen it is pulled
+# flush. With nothing to show it is only as wide as the planet.
 WIDTH, HEIGHT = 224, 34
+SMALL = 52
 SNAP = 24
 # The sound bars.
 WAVES = "#5b8cff"
@@ -102,7 +104,7 @@ class Pill(QWidget):
         self.setWindowTitle("Orbit")
         self.setWindowIcon(icon())
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFixedSize(WIDTH, HEIGHT)
+        self.setFixedSize(SMALL, HEIGHT)
         self.clicked = lambda: None
         self.listening = False
         self.words = ""
@@ -120,12 +122,13 @@ class Pill(QWidget):
         self._moon.start(40)
 
     def rest_at(self, middle: QPoint) -> None:
-        box = on_screen(QRect(middle.x() - WIDTH // 2, middle.y(), WIDTH, HEIGHT))
+        wide = self.width()
+        box = on_screen(QRect(middle.x() - wide // 2, middle.y(), wide, HEIGHT))
         if docked(box.y(), box.center()):
             screen = QGuiApplication.screenAt(box.center()) or QGuiApplication.primaryScreen()
             box.moveTop(screen.availableGeometry().top())
         self.move(box.topLeft())
-        self.middle = QPoint(box.x() + WIDTH // 2, box.y())
+        self.middle = QPoint(box.x() + wide // 2, box.y())
         settings().setValue("pill", self.middle)
 
     def say(self, words: str, answer: bool = False) -> None:
@@ -158,7 +161,7 @@ class Pill(QWidget):
     def _fit(self) -> None:
         metrics = self.fontMetrics()
         longest = max((metrics.horizontalAdvance(line) for line in self._lines), default=0)
-        width = max(WIDTH, min(WIDEST, longest + 56 + 54))
+        width = max(WIDTH, min(WIDEST, longest + 56 + 54)) if self._lines else SMALL
         height = max(HEIGHT, len(self._lines) * metrics.lineSpacing() + 16)
         box = QRect(self.middle.x() - width // 2, self.y(), width, height)
         self.setFixedSize(width, height)
@@ -178,9 +181,9 @@ class Pill(QWidget):
         up = docked(self.y(), self.geometry().center())
         wide, high = self.width(), self.height()
         painter.fillPath(bar_shape(wide, high, up), BLACK)
-        planet(painter, QRectF(10, 2, 30, 30), time.monotonic() * 1.1)
+        planet(painter, QRectF((SMALL - 30) / 2, 2, 30, 30), time.monotonic() * 1.1)
         painter.setBrush(QColor(WAVES))
-        for place, tall in enumerate(self.bars()):
+        for place, tall in enumerate(self.bars() if self._lines else []):
             at = QRectF(wide - 44 + place * 6, (HEIGHT - tall) / 2, 3, tall)
             painter.drawRoundedRect(at, 1.5, 1.5)
         painter.setPen(QColor("#ffffff"))
