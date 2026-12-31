@@ -18,6 +18,7 @@ async def test_the_demo_has_its_own_headers_and_nothing_else_does(tmp_path: Path
     async with serving(app) as url, person(url) as visitor:
         demo = await visitor.get("/demo")
         front = await visitor.get("/")
+        panel = await visitor.get("/panel")
     await engine.close()
     assert demo.status_code == 200 and demo.content == DEMO.read_bytes()
     policy = demo.headers["content-security-policy"]
@@ -25,3 +26,10 @@ async def test_the_demo_has_its_own_headers_and_nothing_else_does(tmp_path: Path
     assert "unsafe-inline'; font-src data:" in policy and "connect-src" not in policy
     assert "script-src" not in front.headers["content-security-policy"]
     assert 'href="/demo">Try the demo PC' in front.text
+    # Only the front page may show the film, and it asks nothing of YouTube until it is pressed.
+    assert (
+        "frame-src 'self' https://www.youtube-nocookie.com"
+        in (front.headers["content-security-policy"])
+    )
+    assert "youtube" not in panel.headers["content-security-policy"]
+    assert "youtube-nocookie" not in front.text and '<iframe src="https' not in front.text

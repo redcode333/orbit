@@ -65,6 +65,15 @@ SAFE_HEADERS = [
     (b"referrer-policy", b"no-referrer"),
 ]
 
+# The front page alone may also show the film, from the YouTube address that sets no cookies.
+FRONT_HEADERS = [
+    (
+        SAFE_HEADERS[0][0],
+        SAFE_HEADERS[0][1] + b"; frame-src 'self' https://www.youtube-nocookie.com",
+    ),
+    *SAFE_HEADERS[1:],
+]
+
 # The simulated desktop: one page with its own script and fonts inside it, shown as it was made.
 DEMO = Path(__file__).parent.parent / "design" / "orbit-demo.html"
 
@@ -157,7 +166,8 @@ class Guard:
 
         async def safely(message: Message) -> None:
             if message["type"] == "http.response.start":
-                added = self.demo if scope["path"] == "/demo" else SAFE_HEADERS
+                own = {"/demo": self.demo, "/": FRONT_HEADERS}
+                added = own.get(scope["path"], SAFE_HEADERS)
                 message["headers"] = [*message.get("headers", []), *added]
             await send(message)
 
