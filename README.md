@@ -61,7 +61,7 @@ page and the panel.
   can write a rule narrower than you meant, so read the rules Orbit says it chose.
 - The Claude, OpenAI and OpenRouter adapters are **not tested live yet**.
 - Voice, the Ctrl + Shift shortcut, circling things on screen, Box, GitHub and pull requests,
-  database moves and the Windows app are not built. The pages mark them "coming".
+  database moves and the Windows app are not built. Where the site shows them, it calls them concepts.
 - You cannot type to the team while a job is running. You can answer its questions and stop it.
 - A free Gemini key can run out in the middle of a job. The quota resets at midnight Pacific time.
 

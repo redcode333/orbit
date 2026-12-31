@@ -1,3 +1,17 @@
-.soon{display:inline-block;padding:3px 12px;border-radius:20px;background:#ffb648;color:#24214d;font:700 14px/1.4 Hand}
-.soonline{text-align:center;margin:10px 16px 0}.soonline .soon{margin-right:6px}
-.btn.off{opacity:.6;cursor:default}
+.btn.arrow span{position:absolute;left:calc(100% + 6px);top:-12px;width:96px;color:#e2523d;font:700 20px Pen;white-space:nowrap}
+.btn.arrow svg{display:block;width:96px;height:56px;overflow:visible}
+.btn.arrow path{fill:none;stroke:#e2523d;stroke-width:3.5;stroke-linecap:round;stroke-linejoin:round;filter:url(#ink)}
+.btn.arrow span{text-align:right}
+@media(max-width:700px){.btn.arrow{margin-bottom:62px}.btn.arrow span{left:50%;top:100%}.btn.arrow svg{width:64px;height:38px}}
+.bits .n{background:#ffe07a;padding:14px 8px 12px;width:214px;box-shadow:0 12px 18px -9px #24214d55;border-bottom-right-radius:30px 9px}
+.bits .n em{margin:0;color:#24214d;font-size:21px;line-height:1.05}.bits .n svg{width:100%;max-height:60px;margin-bottom:8px}
+.bits .n2,.bits .n5{background:#bdebdd}.bits .n3,.bits .n4{background:#d8d4ff}.bits .n6{background:#ffd3c8}
+@media(min-width:1180px){.bits{display:block;margin:0}.bits>div.n{display:block;position:absolute}
+.n1{left:-40px;top:54px;transform:rotate(-4deg)}.n2{left:-70px;top:240px;transform:rotate(3deg)}.n3{left:-24px;top:420px;transform:rotate(-3deg)}
+.n4{right:-40px;top:54px;transform:rotate(4deg)}.n5{right:-70px;top:240px;transform:rotate(-3deg)}.n6{right:-24px;top:420px;transform:rotate(3deg)}}
+@media(max-width:1179px){.bits{flex-wrap:wrap;gap:14px;margin:0 0 24px}.bits>div.n{display:block;position:static;width:160px;padding:10px}.bits .n svg{display:none}}
+.today{padding-top:clamp(56px,9vh,90px);text-align:center}.today div{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px;margin-top:26px;text-align:left}
+.today p{margin:0;background:#fff;border:2.5px solid var(--ink);border-radius:15px 19px 14px 20px/18px 14px 20px 15px;padding:14px 16px;font-size:16px;line-height:1.35;transform:rotate(-1deg)}
+.today p:nth-child(even){transform:rotate(1.2deg);background:#fff3c4}.today b{display:block;font:600 21px Hand;margin-bottom:4px}
+@media(max-width:860px){.today div{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.ahead{text-align:center;margin-top:clamp(70px,11vh,120px)}
