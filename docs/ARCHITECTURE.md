@@ -11,7 +11,7 @@ flowchart LR
         orbit -->|run, read the report| copy
         copy -. offers nothing .-x gateway
     end
-    gateway --> gemini["Gemini"] & deepgram["Deepgram"] & tavily["Tavily"] & box["Box"] & github["GitHub"] & pinecone["Pinecone"]
+    gateway --> gemini["Gemini"] & deepgram["Deepgram"] & web["Web search"] & box["Box"] & github["GitHub"] & pinecone["Pinecone"]
 ```
 
 ## A job, from words to answer

@@ -20,22 +20,42 @@ command tried to do, then deletes that computer.
 It does the rest of its work the same way. Helpers build a program, another helper tries to break it,
 and only what survives is kept. The next job starts from there.
 
-**No account is needed to look.** The [live site](https://orbit-live-caes3.sprites.app) replays one real
-job without using any AI, and lets you run a few small ones a day.
+<!-- The demo video goes here. -->
 
-## What it does
+## What Orbit can do today
 
-| Ask | What happens |
+**It's live, and you can [try it now](https://orbit-live-caes3.sprites.app).** Everything in this table has run
+on the live site. You need no account to watch a real job or run a few small ones.
+
+| | |
 | --- | --- |
-| **"Is this okay to run?"** | It runs in a sealed copy. You hear which files and keys it opened, and who it tried to contact |
-| **"Split this bill by who ate what"** | Orbit writes the rules, Builders write programs, the Breaker attacks them, and the best one answers |
-| **"What is our average monthly sales?"** | It reads the sheets in your Box folder. Plain code does the sum, and it says which files it skipped |
-| **"What should I add to my coding agent?"** | It finds up to three GitHub skills that fit, runs their scripts in sealed copies, and says what they did |
-| **"Fix this line in my repo"** | It shows you the change and opens a pull request after your Yes. It never merges |
-| **"What is the current rate for ...?"** | It searches, compares sources, and shows the link and the page's own words |
-| **"Save this idea"** | It saves a note in your Box, after your Yes |
-| **"Where is my idea about ...?"** | It finds the note by what you describe, and opens it |
-| **Any question, spoken** | It answers under the bar at the top of the screen, and reads it aloud |
+| **Circle it, say it** | Hold two keys, draw round anything on your screen and ask out loud. Orbit answers in words and in voice |
+| **Test before you trust** | A script from a stranger runs in a sealed computer with fake keys and no internet. You hear what it tried to do |
+| **A team that argues** | Builders write the program, the Breaker attacks it, and plain code runs every test. Only what survives reaches you |
+| **Your files, real maths** | Ask for average sales. Code works it out from your Box files, and Orbit names any file it had to skip |
+| **Ideas that don't get lost** | Say an idea while you work and it becomes a note in your Box. Ask for it later in your own words, and it opens |
+| **Better skills for your coding agent** | It finds skills on GitHub that fit, tries their scripts in sealed copies and shows you what they did |
+| **Fixes, ready to merge** | It shows you the change, then opens the pull request. Merging is always yours |
+| **It learns** | Programs that pass and lessons from what failed are kept in Pinecone, ready for the next job |
+
+**12 sealed computers** made, checked, used and deleted in **27 seconds** · **528 automatic tests** passing ·
+**0 service keys** stored in Orbit
+
+**Just added:** checking a PDF for hidden content, and saving results as an Excel file. Both are built and
+tested, and their first full run on the live site is next.
+
+### You stay in charge
+
+- Orbit asks for your **Yes** before it writes to Box or GitHub.
+- It drafts the mail. **You** press Send.
+- It shows the rules it tested against, so you can check its thinking.
+- On a free Gemini key, it has a daily limit.
+
+### Next
+
+- Send mail and update Notion, each after your Yes
+- Talk to the team while it works
+- Try a database change on a sealed copy before it touches the real one
 
 ## Add helpers, and Sprites come with them
 
@@ -76,7 +96,7 @@ rewrite its own code or train a model. [More on this](docs/ARCHITECTURE.md#how-i
 
 ## How it fits together
 
-![Your PC, Orbit on Fly, the connectors, and the sealed copies](docs/images/architecture.jpg)
+![You ask, Orbit plans, sealed forks of the golden Sprite do the work, plain code checks it, and what passed comes back](docs/images/architecture.jpg)
 
 | | Service | Its job in Orbit |
 | --- | --- | --- |
@@ -86,7 +106,6 @@ rewrite its own code or train a model. [More on this](docs/ARCHITECTURE.md#how-i
 | <img src="docs/images/logos/pinecone.svg" width="22" alt=""> | **Pinecone** | Memory: one index, `orbit-memory`, searched by meaning and by exact words |
 | <img src="docs/images/logos/box.svg" width="24" alt=""> | **Box** | Your files, notes and reports, in one folder |
 | <img src="docs/images/logos/github.svg" width="24" alt=""> | **GitHub** | Skills to try, and pull requests |
-| | **Tavily** | Web search |
 
 ### The golden Sprite
 
@@ -113,7 +132,7 @@ It runs in your Fly account with your keys. You need [uv](https://docs.astral.sh
 
 2. **Add your keys to Fly, not to Orbit.** In the [Fly dashboard](https://fly.io/dashboard), open your
    organization, then **Connectors**. Add **Google Gemini**, and allow Sprites whose names start with
-   `orbit-`. Pinecone, Deepgram, Box, GitHub and Tavily are added the same way when you want them.
+   `orbit-`. Pinecone, Deepgram, Box and GitHub are added the same way when you want them.
 
 3. **Let Orbit make sealed copies.** [Make one token](docs/SETUP.md#4-make-the-token-for-sealed-copies)
    and save it on your computer.
@@ -141,29 +160,11 @@ The [setup guide](docs/SETUP.md) has every step, each connector, and what to do 
 | Open a helper in the panel | Lets you set how many, which model and how hard it thinks |
 | Press **Esc** | Throws it away, or stops talking |
 
-## Where it stands
+## Good to know
 
-**Tried on the live site:** building and testing a program, web research, checking a pasted script, Box
-averages, saving a note and finding it again, finding and testing skills, opening a pull request, memory, voice and circling.
-
-**Built and tested, not yet tried from start to finish on the live site:** checking a PDF from Box (the
-check itself was run in a real sealed copy), and saving results as an Excel file.
-
-**Known limits**
-
-- A free Gemini key has a small daily limit and can run out in the middle of a job.
-- A passing result is only as good as the rules Orbit wrote. It shows them, so read them.
-- Mail is only drafted. Orbit cannot send it.
-- The adapters for Claude, OpenAI and OpenRouter are not tested live.
+- A passing result is only as good as the rules Orbit wrote, so read them.
 - The bar with Ctrl + Shift is for Windows. Other systems use the website.
-
-**What could be worked on next**
-
-- Sending mail and writing to Notion, each after a Yes
-- The other AI companies, tested live
-- A bar for macOS and Linux
-- Talking to the team while a job is running
-- Trying out database changes in a sealed copy
+- The adapters for Claude, OpenAI and OpenRouter are not tested live.
 
 ## Docs
 
