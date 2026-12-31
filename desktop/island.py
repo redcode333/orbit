@@ -1,4 +1,4 @@
-"""The pill at the top of the screen and the panel that drops down out of it.
+"""The planet at the top of the screen and the panel that drops down out of it.
 
 The panel is put in its full size at once and uncovered from the pill outwards, so what is in it
 never reflows while it moves. It has no frame of its own: it is moved by the empty part of its
@@ -25,9 +25,8 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import (
     QColor,
+    QContextMenuEvent,
     QCursor,
-    QEnterEvent,
-    QFont,
     QGuiApplication,
     QMouseEvent,
     QPainter,
@@ -35,24 +34,19 @@ from PySide6.QtGui import (
     QPaintEvent,
     QRegion,
 )
-from PySide6.QtWidgets import QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QMenu, QVBoxLayout, QWidget
 
 from desktop.art import icon, planet
 
-NAVY = QColor("#211d49")
-PILL_HEIGHT = 48
-NARROW, WIDE = 132, 186
+BLACK = QColor("#111214")
+# The closed planet's window, square.
+SIZE = 64
 OPEN_MS, FOLD_MS = 420, 260
 # How near the edge of the panel the mouse must be to resize it, and how tall its header is.
 EDGE = 6
 HEADER = 48
 CORNER = 18.0
 SMALLEST = (340, 480)
-BUTTON = """
-QPushButton { background: transparent; color: #c9c6ef; border: 0; border-radius: 12px;
-    font: bold 15px; }
-QPushButton:hover { background: #312c62; color: #ffffff; }
-"""
 
 
 def settings() -> QSettings:
@@ -69,17 +63,8 @@ def on_screen(box: QRect) -> QRect:
     return QRect(x, y, width, height)
 
 
-def button(parent: QWidget, text: str, tip: str) -> QPushButton:
-    made = QPushButton(text, parent)
-    made.setToolTip(tip)
-    made.setFixedSize(24, 24)
-    made.setStyleSheet(BUTTON)
-    made.setCursor(Qt.CursorShape.PointingHandCursor)
-    return made
-
-
 class Pill(QWidget):
-    """Rests at the top of the screen. Click to open, drag to move."""
+    """Closed, Orbit is only its planet. Click to open, drag to move, right-click for the rest."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -89,81 +74,45 @@ class Pill(QWidget):
         self.setWindowTitle("Orbit")
         self.setWindowIcon(icon())
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setToolTip("Orbit. Tap Ctrl + Shift to talk. Hold them and circle to ask.")
+        self.setFixedSize(SIZE, SIZE)
         self.clicked = lambda: None
         self._pressed: QPoint | None = None
-        self.minimise = button(self, "\u2013", "Minimise")
-        self.close_app = button(self, "\u00d7", "Close Orbit")
-        self.minimise.clicked.connect(self.showMinimized)
-        self.close_app.clicked.connect(QGuiApplication.quit)
+        self.menu = QMenu(self)
+        self.menu.addAction("Minimise", self.showMinimized)
+        self.menu.addAction("Close Orbit", QGuiApplication.quit)
         screen = QGuiApplication.primaryScreen().availableGeometry()
-        middle = QPoint(screen.center().x(), screen.top() + 6)
         saved = settings().value("pill")
-        self.middle = saved if isinstance(saved, QPoint) else middle
-        self._grow = QVariantAnimation(self)
-        self._grow.setDuration(220)
-        self._grow.setEasingCurve(QEasingCurve.Type.OutCubic)
-        self._grow.valueChanged.connect(self._width)
-        self._width(NARROW)
+        middle = QPoint(screen.center().x(), screen.top() + 4)
+        self.rest_at(saved if isinstance(saved, QPoint) else middle)
         self._moon = QTimer(self)
         self._moon.timeout.connect(self.update)
         self._moon.start(40)
 
     def rest_at(self, middle: QPoint) -> None:
-        self.middle = middle
-        self._width(NARROW)
-        self.middle = QPoint(self.x() + self.width() // 2, self.y())
+        box = on_screen(QRect(middle.x() - SIZE // 2, middle.y(), SIZE, SIZE))
+        self.move(box.topLeft())
+        self.middle = QPoint(box.x() + SIZE // 2, box.y())
         settings().setValue("pill", self.middle)
-
-    def _width(self, width: int) -> None:
-        box = QRect(self.middle.x() - width // 2, self.middle.y(), width, PILL_HEIGHT)
-        self.setGeometry(on_screen(box))
-        shown = width > (NARROW + WIDE) // 2
-        for place, part in ((60, self.minimise), (32, self.close_app)):
-            part.move(width - place, 12)
-            part.setVisible(shown)
-
-    def _to(self, width: int) -> None:
-        if self._pressed is not None:
-            return  # being dragged: changing width now would make it jump
-        self._grow.stop()
-        self._grow.setStartValue(self.width())
-        self._grow.setEndValue(width)
-        self._grow.start()
-
-    def enterEvent(self, event: QEnterEvent) -> None:
-        self._to(WIDE)
-
-    def leaveEvent(self, event: QEvent) -> None:
-        self._to(NARROW)
 
     def paintEvent(self, event: QPaintEvent) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(NAVY)
-        painter.drawRoundedRect(QRectF(self.rect()), PILL_HEIGHT / 2, PILL_HEIGHT / 2)
-        planet(painter, QRectF(8, 2, 44, 44), time.monotonic() * 1.1)
-        font = QFont("Segoe UI")
-        font.setPixelSize(16)
-        font.setBold(True)
-        painter.setFont(font)
-        painter.setPen(QColor("#ffffff"))
-        painter.drawText(QRect(60, 0, 60, PILL_HEIGHT), Qt.AlignmentFlag.AlignVCenter, "Orbit")
+        planet(painter, QRectF(0, 0, SIZE, SIZE), time.monotonic() * 1.1)
         painter.end()
+
+    def contextMenuEvent(self, event: QContextMenuEvent) -> None:
+        self.menu.popup(event.globalPos())
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
-            self._grow.stop()
             self._pressed = event.globalPosition().toPoint() - self.pos()
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
         if self._pressed is None:
             return
         to = event.globalPosition().toPoint() - self._pressed
-        if (to - self.pos()).manhattanLength() > 4 or self.cursor().shape() == (
-            Qt.CursorShape.ClosedHandCursor
-        ):
+        dragging = self.cursor().shape() == Qt.CursorShape.ClosedHandCursor
+        if dragging or (to - self.pos()).manhattanLength() > 4:
             self.setCursor(Qt.CursorShape.ClosedHandCursor)
             self.move(to)
 
@@ -173,9 +122,7 @@ class Pill(QWidget):
         self._pressed = None
         if self.cursor().shape() == Qt.CursorShape.ClosedHandCursor:
             self.setCursor(Qt.CursorShape.PointingHandCursor)
-            self.move(on_screen(self.geometry()).topLeft())
-            self.middle = QPoint(self.x() + self.width() // 2, self.y())
-            settings().setValue("pill", self.middle)
+            self.rest_at(QPoint(self.x() + SIZE // 2, self.y()))
         else:
             self.clicked()
 
@@ -216,7 +163,7 @@ class Frame(QWidget):
         self.setWindowFlags(Qt.WindowType.Window | flags)
         self.setWindowTitle("Orbit")
         self.setWindowIcon(icon())
-        self.setStyleSheet(f"Frame {{ background: {NAVY.name()}; }}")
+        self.setStyleSheet(f"Frame {{ background: {BLACK.name()}; }}")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.setMinimumSize(*SMALLEST)
         self.view = view
@@ -281,7 +228,7 @@ def _soft_corners(window: QWidget) -> None:
     if sys.platform == "win32":
         # Round corners, and a quiet edge in the panel's own colour. Older Windows ignores both.
         handle = ctypes.c_void_p(int(window.winId()))
-        for attribute, value in ((33, 2), (34, 0x00622C31)):
+        for attribute, value in ((33, 2), (34, 0x00473E3A)):
             wish = ctypes.c_int(value)
             ctypes.windll.dwmapi.DwmSetWindowAttribute(handle, attribute, ctypes.byref(wish), 4)
 
@@ -358,7 +305,7 @@ class Island(QObject):
             mix(a.width(), b.width()),
             mix(a.height(), b.height()),
         )
-        corner = mix(PILL_HEIGHT / 2, CORNER)
+        corner = mix(SIZE / 2, CORNER)
         path = QPainterPath()
         path.addRoundedRect(self.shape, corner, corner)
         self.frame.setMask(QRegion(path.toFillPolygon().toPolygon()))

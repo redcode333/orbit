@@ -103,3 +103,10 @@ def test_where_a_press_on_the_panel_moves_resizes_or_is_left_to_the_page() -> No
     assert at(2, 300) == Qt.Edge.LeftEdge
     assert at(398, 698) == Qt.Edge.RightEdge | Qt.Edge.BottomEdge
     assert at(200, 1) == Qt.Edge.TopEdge
+
+
+def test_the_wordmark_is_drawn_shapes_not_typed_text() -> None:
+    static = Path(__file__).parents[1] / "orbit" / "static"
+    logo = (static / "logo.svg").read_text(encoding="utf-8")
+    assert "<text" not in logo
+    assert logo.count('fill="#ffffff"') == 4  # r, b, i, t

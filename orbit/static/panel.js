@@ -6,7 +6,8 @@ if(P.has('embed'))document.documentElement.classList.add('embed');
 /* Inside the Windows app the card is the whole window. */
 if(P.has('app')){document.documentElement.classList.add('app');
   /* The window listens for these two words. */
-  for(const what of ['fold','quit']){const b=document.getElementById(what);b.hidden=false;b.onclick=()=>console.log('orbit-app:'+what)}}
+  for(const what of ['fold','quit']){const b=document.getElementById(what);b.hidden=false;b.onclick=()=>console.log('orbit-app:'+what)}
+  document.getElementById('mark').hidden=false}
 const $=q=>document.querySelector(q),EM=document.documentElement.classList.contains('embed'),still=matchMedia('(prefers-reduced-motion:reduce)').matches;
 const INK='#1d1941',K=[{n:'Scout',j:'finds things out',c:'#ffd062',d:'#e9b23a',r:60},{n:'Builder',j:'makes it',c:'#7fd9c4',d:'#54b9a2',r:93},{n:'Breaker',j:'tries to break it',c:'#ff9f8a',d:'#e87860',r:125},{n:'Orbit',c:'#9b96f8',d:'#7a74e0'}];
 const EY=(a,b)=>`<g fill="none" stroke="${INK}" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"><path d="${a}"/><path d="${b}"/></g>`,dot=(r,y=-1)=>`<ellipse class="bl" cx="-5.500" cy="${y}" rx="${r*.85}" ry="${r}" fill="${INK}"/><ellipse class="bl" cx="5.500" cy="${y}" rx="${r*.85}" ry="${r}" fill="${INK}"/>`,mo=d=>`<path d="${d}" fill="none" stroke="${INK}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`,bad=(t,c,f)=>`<g transform="translate(15 -15)"><g class="bd"><circle r="8.500" fill="${c}" stroke="#211d49" stroke-width="2"/>${t}</g></g>`,wh='#fff';
@@ -71,6 +72,8 @@ function ui(){
   const j=job();st=stOf(j);
   const all=newest(),need=all.filter(x=>stOf(x)==='need').length,wk=all.filter(x=>stOf(x)==='work').length;
   $('#tt').textContent=rp?'Replay':need?`${need} need${need>1?'':'s'} you`:wk?`${wk} working`:'Orbit';
+  /* In the app the logo already says the name; the line under it is only for news. */
+  $('#tt').hidden=!$('#mark').hidden&&$('#tt').textContent==='Orbit';
   orb(st==='need'?'need':st==='work'?'work':st==='done'?'done':st==='bad'?'found':'idle');
   sync(j?j.helpers:idleTeam(),j?j.id:'team');
   $('#banner').hidden=!rp;

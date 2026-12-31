@@ -83,7 +83,7 @@ signs in to your own Orbit with your owner key.
 - **Shortcuts still work:** any other key pressed with Ctrl + Shift is left alone. If your computer
   switches keyboard language on Ctrl + Shift, a tap will do both.
 - **The planet** rests at the top of the screen. Click it and the panel drops down from it; drag
-  it to move it. Point at it for minimise and close.
+  it to move it. Right-click it to minimise or close.
 - **The panel** moves by the empty part of its header and resizes from any edge or corner. It
   keeps its size, and the planet goes to where you left it.
 

@@ -44,13 +44,15 @@ from desktop.keys import held
 FADE_SECONDS = 2.0
 SIGN_IN_MS = 800
 STYLE = """
-QDialog { background: #211d49; }
+QDialog { background: #111214; font-family: "Segoe UI"; }
 QLabel { color: #ffffff; }
 QLineEdit, QPlainTextEdit {
-    background: #ffffff; color: #1d1941; border-radius: 10px; padding: 8px; }
+    background: #ffffff; color: #111214; border-radius: 10px; padding: 8px; }
 QPushButton {
-    background: #ffb648; color: #1d1941; border: 0; border-radius: 14px; padding: 8px 16px; }
-QPushButton:disabled { background: #6d6894; }
+    background: #1f2125; color: #ffffff; border: 1px solid #3a3e47; border-radius: 14px;
+    padding: 8px 16px; }
+QPushButton#main { background: #ffb648; color: #111214; border-color: #ffb648; }
+QPushButton#main:disabled { background: #6b7180; border-color: #6b7180; }
 """
 
 
@@ -68,6 +70,7 @@ class SignIn(QDialog):
         self.key.setEchoMode(QLineEdit.EchoMode.Password)
         self.said = QLabel("Paste your owner key. Windows keeps it for you.")
         go = QPushButton("Sign in")
+        go.setObjectName("main")
         go.clicked.connect(self.check)
         layout = QVBoxLayout(self)
         for part in (QLabel("Orbit address"), self.address, self.said, self.key, go):
@@ -158,7 +161,7 @@ class Panel(QWebEngineView):
         self.profile.settings().setAttribute(unasked, False)
         self.orbit_page = Page(self.profile, client.address, self)
         self.setPage(self.orbit_page)
-        self.page().setBackgroundColor(QColor("#211d49"))
+        self.page().setBackgroundColor(QColor("#111214"))
         self._ready = False
         self._talk_when_ready = False
         self.loadFinished.connect(self._loaded)
@@ -241,6 +244,7 @@ class Preview(QDialog):
         self.said.setReadOnly(True)
         self.said.hide()
         self.button = QPushButton("Ask")
+        self.button.setObjectName("main")
         cancel = QPushButton("Cancel")
         self.button.clicked.connect(self.ask)
         cancel.clicked.connect(self.close)
