@@ -99,7 +99,7 @@ function list(){
     b.querySelector('u').textContent=x.request;b.querySelector('small').textContent=x.say;b.onclick=()=>{open_job(x.id)}});
   while(L.children.length>show.length)L.lastChild.remove()}
 function foot(j){
-  const q=$('#q'),go=$('#go'),asking=!!(j&&j.state==='question'),running=!!(j&&stOf(j)==='work');
+  const q=$('#q'),go=$('#go'),asking=!!(j&&j.state==='question'),running=!rp&&!!(j&&stOf(j)==='work');
   const off=!!rp||(!me.owner&&!me.visitors);
   q.disabled=off||running;go.disabled=off;
   go.textContent=running?'Stop':asking?'Send':'Go';go.className=running?'stop':'';
