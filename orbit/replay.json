@@ -1,0 +1,990 @@
+{
+ "recorded": "2026-12-31T04:32:16.055279Z",
+ "events": [
+  {
+   "id": 10,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "job_created",
+   "data": {
+    "request": "Split 1800 between Ravi, Ana and Bo. Items: veg curry 300, chicken 900, rice 600. Ravi eats no meat."
+   },
+   "time": "2026-12-31T04:32:16.055279Z"
+  },
+  {
+   "id": 11,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "job_state",
+   "data": {
+    "state": "planning",
+    "summary": null,
+    "why": null
+   },
+   "time": "2026-12-31T04:32:16.057812Z"
+  },
+  {
+   "id": 12,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "model_switched",
+   "data": {
+    "role": "orbit",
+    "name": null,
+    "model": "gemini-3.5-flash-lite",
+    "instead_of": "gemini-3.8-flash"
+   },
+   "time": "2026-12-31T04:32:16.060597Z"
+  },
+  {
+   "id": 13,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "model_called",
+   "data": {
+    "role": "orbit",
+    "name": null,
+    "model": "gemini-3.5-flash-lite",
+    "tokens": 994,
+    "seconds": 1.618
+   },
+   "time": "2026-12-31T04:32:17.680511Z"
+  },
+  {
+   "id": 14,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "decided",
+   "data": {
+    "action": "ask",
+    "why": "We need to know who ordered each item or how the bill should be divided among them."
+   },
+   "time": "2026-12-31T04:32:17.681896Z"
+  },
+  {
+   "id": 15,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "job_state",
+   "data": {
+    "state": "question",
+    "summary": null,
+    "why": null
+   },
+   "time": "2026-12-31T04:32:17.682714Z"
+  },
+  {
+   "id": 16,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "question_asked",
+   "data": {
+    "text": "Who ordered the chicken, veg curry, and rice?"
+   },
+   "time": "2026-12-31T04:32:17.682727Z"
+  },
+  {
+   "id": 17,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "question_answered",
+   "data": {
+    "text": "Everyone shared the veg curry and the rice. Ana and Bo shared the chicken."
+   },
+   "time": "2026-12-31T04:32:25.732133Z"
+  },
+  {
+   "id": 18,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "job_state",
+   "data": {
+    "state": "planning",
+    "summary": null,
+    "why": null
+   },
+   "time": "2026-12-31T04:32:25.733981Z"
+  },
+  {
+   "id": 19,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "model_switched",
+   "data": {
+    "role": "orbit",
+    "name": null,
+    "model": "gemini-3.5-flash-lite",
+    "instead_of": "gemini-3.8-flash"
+   },
+   "time": "2026-12-31T04:32:25.736085Z"
+  },
+  {
+   "id": 20,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "model_called",
+   "data": {
+    "role": "orbit",
+    "name": null,
+    "model": "gemini-3.5-flash-lite",
+    "tokens": 961,
+    "seconds": 1.124
+   },
+   "time": "2026-12-31T04:32:26.861297Z"
+  },
+  {
+   "id": 21,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "decided",
+   "data": {
+    "action": "build",
+    "why": "We need to calculate the exact cost split using a program since it involves arithmetic over the owner's numbers."
+   },
+   "time": "2026-12-31T04:32:26.863545Z"
+  },
+  {
+   "id": 22,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "model_switched",
+   "data": {
+    "role": "orbit",
+    "name": null,
+    "model": "gemini-3.5-flash-lite",
+    "instead_of": "gemini-3.8-flash"
+   },
+   "time": "2026-12-31T04:32:27.259101Z"
+  },
+  {
+   "id": 23,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "model_called",
+   "data": {
+    "role": "orbit",
+    "name": null,
+    "model": "gemini-3.5-flash-lite",
+    "tokens": 1992,
+    "seconds": 1.928
+   },
+   "time": "2026-12-31T04:32:29.189340Z"
+  },
+  {
+   "id": 24,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "model_switched",
+   "data": {
+    "role": "orbit",
+    "name": null,
+    "model": "gemini-3.5-flash-lite",
+    "instead_of": "gemini-3.8-flash"
+   },
+   "time": "2026-12-31T04:32:29.193227Z"
+  },
+  {
+   "id": 25,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "model_called",
+   "data": {
+    "role": "orbit",
+    "name": null,
+    "model": "gemini-3.5-flash-lite",
+    "tokens": 2213,
+    "seconds": 2.307
+   },
+   "time": "2026-12-31T04:32:31.502422Z"
+  },
+  {
+   "id": 26,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "contract",
+   "data": {
+    "text": "main.py defines split_bill(total, items, eats_no_meat), called with keyword arguments.\nInputs:\n- total (number): The total amount to be split.\n- items (array): List of items, each with name (string), price (number), is_meat (boolean), and shared_by (array of strings).\n- eats_no_meat (array): List of people who eat no meat.\nReturns (JSON values only): A dictionary mapping each person's name to their total amount owed, rounded to 2 decimal places.\nRules:\n1. Each item's price is divided equally among the people in its shared_by list.\n2. If an item is_meat is true, any person listed in eats_no_meat cannot share it or be assigned any cost for it; if such a person is in shared_by, raise ValueError.\n3. If a person in eats_no_meat is excluded from a meat item, the item's price is divided equally only among the remaining people in its shared_by list who do not eat no meat.\n4. If total does not equal the sum of all item prices, raise ValueError.\n5. If any item price is negative, or total is negative, raise ValueError.\n6. All amounts are rounded to 2 decimal places. Any leftover cent from rounding is added to the first person's share.\nImpossible input raises ValueError.\nExamples:\n- split_bill(**{\"eats_no_meat\": [\"Ravi\"], \"items\": [{\"is_meat\": false, \"name\": \"veg curry\", \"price\": 300, \"shared_by\": [\"Ravi\", \"Ana\", \"Bo\"]}, {\"is_meat\": true, \"name\": \"chicken\", \"price\": 900, \"shared_by\": [\"Ana\", \"Bo\"]}, {\"is_meat\": false, \"name\": \"rice\", \"price\": 600, \"shared_by\": [\"Ravi\", \"Ana\", \"Bo\"]}], \"total\": 1800}) -> {\"Ana\": 750.0, \"Bo\": 750.0, \"Ravi\": 300.0} (rule 1)\n- split_bill(**{\"eats_no_meat\": [\"Ravi\"], \"items\": [{\"is_meat\": false, \"name\": \"veg curry\", \"price\": 300, \"shared_by\": [\"Ravi\", \"Ana\", \"Bo\"]}, {\"is_meat\": true, \"name\": \"chicken\", \"price\": 900, \"shared_by\": [\"Ravi\", \"Ana\", \"Bo\"]}, {\"is_meat\": false, \"name\": \"rice\", \"price\": 600, \"shared_by\": [\"Ravi\", \"Ana\", \"Bo\"]}], \"total\": 1800}) -> raise ValueError (rule 2)"
+   },
+   "time": "2026-12-31T04:32:31.505224Z"
+  },
+  {
+   "id": 27,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "chose",
+   "data": {
+    "rule": 1,
+    "text": "Each item's price is divided equally among the people in its shared_by list."
+   },
+   "time": "2026-12-31T04:32:31.508126Z"
+  },
+  {
+   "id": 28,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "chose",
+   "data": {
+    "rule": 2,
+    "text": "If an item is_meat is true, any person listed in eats_no_meat cannot share it or be assigned any cost for it; if such a person is in shared_by, raise ValueError."
+   },
+   "time": "2026-12-31T04:32:31.510427Z"
+  },
+  {
+   "id": 29,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "chose",
+   "data": {
+    "rule": 3,
+    "text": "If a person in eats_no_meat is excluded from a meat item, the item's price is divided equally only among the remaining people in its shared_by list who do not eat no meat."
+   },
+   "time": "2026-12-31T04:32:31.512290Z"
+  },
+  {
+   "id": 30,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "chose",
+   "data": {
+    "rule": 4,
+    "text": "If total does not equal the sum of all item prices, raise ValueError."
+   },
+   "time": "2026-12-31T04:32:31.513780Z"
+  },
+  {
+   "id": 31,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "chose",
+   "data": {
+    "rule": 5,
+    "text": "If any item price is negative, or total is negative, raise ValueError."
+   },
+   "time": "2026-12-31T04:32:31.515147Z"
+  },
+  {
+   "id": 32,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "chose",
+   "data": {
+    "rule": 6,
+    "text": "All amounts are rounded to 2 decimal places. Any leftover cent from rounding is added to the first person's share."
+   },
+   "time": "2026-12-31T04:32:31.517179Z"
+  },
+  {
+   "id": 33,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "job_state",
+   "data": {
+    "state": "working",
+    "summary": null,
+    "why": null
+   },
+   "time": "2026-12-31T04:32:31.518963Z"
+  },
+  {
+   "id": 34,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "task_added",
+   "data": {
+    "task": "a8af2bee1b4ee6c3",
+    "helper": "builder",
+    "key": "builder-1-r1",
+    "name": "Builder 1"
+   },
+   "time": "2026-12-31T04:32:31.519178Z"
+  },
+  {
+   "id": 35,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "task_state",
+   "data": {
+    "task": "a8af2bee1b4ee6c3",
+    "helper": "builder",
+    "name": "Builder 1",
+    "state": "running",
+    "why": null
+   },
+   "time": "2026-12-31T04:32:31.521122Z"
+  },
+  {
+   "id": 36,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "copy_opened",
+   "data": {
+    "task": "a8af2bee1b4ee6c3",
+    "helper": "builder",
+    "name": "Builder 1",
+    "sprite": "lab2-orbit-live-284f8d10-copy-daafb8a7a1",
+    "seconds": 0.0
+   },
+   "time": "2026-12-31T04:32:31.523217Z"
+  },
+  {
+   "id": 37,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "copy_sealed",
+   "data": {
+    "task": "a8af2bee1b4ee6c3",
+    "helper": "builder",
+    "name": "Builder 1",
+    "sprite": "lab2-orbit-live-284f8d10-copy-daafb8a7a1",
+    "seconds": 0.586
+   },
+   "time": "2026-12-31T04:32:31.525365Z"
+  },
+  {
+   "id": 38,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "progress",
+   "data": {
+    "task": "a8af2bee1b4ee6c3",
+    "helper": "builder",
+    "name": "Builder 1",
+    "text": "writing the program, try 1 of 3"
+   },
+   "time": "2026-12-31T04:32:31.992033Z"
+  },
+  {
+   "id": 39,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "model_switched",
+   "data": {
+    "role": "builder",
+    "name": "Builder 1",
+    "model": "gemini-3.5-flash-lite",
+    "instead_of": "gemini-3.8-flash"
+   },
+   "time": "2026-12-31T04:32:31.995024Z"
+  },
+  {
+   "id": 40,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "model_called",
+   "data": {
+    "role": "builder",
+    "name": "Builder 1",
+    "model": "gemini-3.5-flash-lite",
+    "tokens": 1390,
+    "seconds": 3.093
+   },
+   "time": "2026-12-31T04:32:35.090021Z"
+  },
+  {
+   "id": 41,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "copy_running",
+   "data": {
+    "task": "a8af2bee1b4ee6c3",
+    "helper": "builder",
+    "name": "Builder 1",
+    "sprite": "lab2-orbit-live-284f8d10-copy-daafb8a7a1",
+    "seconds": 3.867
+   },
+   "time": "2026-12-31T04:32:35.389935Z"
+  },
+  {
+   "id": 42,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "copy_finished",
+   "data": {
+    "task": "a8af2bee1b4ee6c3",
+    "helper": "builder",
+    "name": "Builder 1",
+    "sprite": "lab2-orbit-live-284f8d10-copy-daafb8a7a1",
+    "seconds": 0.156
+   },
+   "time": "2026-12-31T04:32:35.728834Z"
+  },
+  {
+   "id": 43,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "progress",
+   "data": {
+    "task": "a8af2bee1b4ee6c3",
+    "helper": "builder",
+    "name": "Builder 1",
+    "text": "try 1 passed 2 of 2 cases"
+   },
+   "time": "2026-12-31T04:32:35.731509Z"
+  },
+  {
+   "id": 44,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "finding_posted",
+   "data": {
+    "task": "a8af2bee1b4ee6c3",
+    "helper": "builder",
+    "name": "Builder 1",
+    "finding": 1,
+    "type": "result",
+    "text": "{\"name\":\"Builder 1\",\"program\":\"def split_bill(total, items, eats_no_meat):\\n    if total < 0:\\n        raise ValueError('Negative total')\\n    item_sum = sum((item['price'] for item in items))\\n    if abs(total - item_sum) > 1e-09:\\n        raise ValueError('Total does not match item sum')\\n    all_people = set()\\n    for item in items:\\n        if item['price'] < 0:\\n            raise ValueError('Negative price')\\n        for p in item['shared_by']:\\n            all_people.add(p)\\n    shares = {p: 0.0 for p in all_people}\\n    for item in items:\\n        price = item['price']\\n        is_meat = item['is_meat']\\n        shared_by = item['shared_by']\\n        valid_sharers = []\\n        for p in shared_by:\\n            if is_meat and p in eats_no_meat:\\n                raise ValueError(f\\\"{p} eats no meat but is assigned to meat {item['name']}\\\")\\n            valid_sharers.append(p)\\n        if not valid_sharers:\\n            if price > 0:\\n                raise ValueError('No valid sharers for item')\\n            continue\\n        share_per_person = price / len(valid_sharers)\\n        for p in valid_sharers:\\n            shares[p] += share_per_person\\n    rounded_shares = {}\\n    total_rounded = 0.0\\n    sorted_people = sorted(list(all_people))\\n    for p in sorted_people:\\n        val = round(shares[p], 2)\\n        rounded_shares[p] = val\\n        total_rounded += val\\n    diff = round(total - total_rounded, 2)\\n    if sorted_people and abs(diff) > 0:\\n        rounded_shares[sorted_people[0]] = round(rounded_shares[sorted_people[0]] + diff, 2)\\n    return rounded_shares\",\"passed\":2,\"total\":2,\"tries\":1,\"changed\":\"Initial implementation of bill splitter adhering strictly to all rules.\"}"
+   },
+   "time": "2026-12-31T04:32:35.744795Z"
+  },
+  {
+   "id": 45,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "task_state",
+   "data": {
+    "task": "a8af2bee1b4ee6c3",
+    "helper": "builder",
+    "name": "Builder 1",
+    "state": "done",
+    "why": null
+   },
+   "time": "2026-12-31T04:32:35.744848Z"
+  },
+  {
+   "id": 46,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "job_state",
+   "data": {
+    "state": "checking",
+    "summary": null,
+    "why": null
+   },
+   "time": "2026-12-31T04:32:35.746665Z"
+  },
+  {
+   "id": 47,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "job_state",
+   "data": {
+    "state": "working",
+    "summary": null,
+    "why": null
+   },
+   "time": "2026-12-31T04:32:35.748722Z"
+  },
+  {
+   "id": 48,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "task_added",
+   "data": {
+    "task": "a1e6707fa4353868",
+    "helper": "breaker",
+    "key": "breaker-1-r2",
+    "name": "Breaker 1"
+   },
+   "time": "2026-12-31T04:32:35.748852Z"
+  },
+  {
+   "id": 49,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "task_state",
+   "data": {
+    "task": "a1e6707fa4353868",
+    "helper": "breaker",
+    "name": "Breaker 1",
+    "state": "running",
+    "why": null
+   },
+   "time": "2026-12-31T04:32:35.750112Z"
+  },
+  {
+   "id": 50,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "finding_passed",
+   "data": {
+    "task": "a1e6707fa4353868",
+    "helper": "breaker",
+    "name": "Breaker 1",
+    "finding": 1,
+    "sender": "Builder 1",
+    "text": "{\"name\":\"Builder 1\",\"program\":\"def split_bill(total, items, eats_no_meat):\\n    if total < 0:\\n        raise ValueError('Negative total')\\n    item_sum = sum((item['price'] for item in items))\\n    if abs(total - item_sum) > 1e-09:\\n        raise ValueError('Total does not match item sum')\\n    all_people = set()\\n    for item in items:\\n        if item['price'] < 0:\\n            raise ValueError('Negative price')\\n        for p in item['shared_by']:\\n            all_people.add(p)\\n    shares = {p: 0.0 for p in all_people}\\n    for item in items:\\n        price = item['price']\\n        is_meat = item['is_meat']\\n        shared_by = item['shared_by']\\n        valid_sharers = []\\n        for p in shared_by:\\n            if is_meat and p in eats_no_meat:\\n                raise ValueError(f\\\"{p} eats no meat but is assigned to meat {item['name']}\\\")\\n            valid_sharers.append(p)\\n        if not valid_sharers:\\n            if price > 0:\\n                raise ValueError('No valid sharers for item')\\n            continue\\n        share_per_person = price / len(valid_sharers)\\n        for p in valid_sharers:\\n            shares[p] += share_per_person\\n    rounded_shares = {}\\n    total_rounded = 0.0\\n    sorted_people = sorted(list(all_people))\\n    for p in sorted_people:\\n        val = round(shares[p], 2)\\n        rounded_shares[p] = val\\n        total_rounded += val\\n    diff = round(total - total_rounded, 2)\\n    if sorted_people and abs(diff) > 0:\\n        rounded_shares[sorted_people[0]] = round(rounded_shares[sorted_people[0]] + diff, 2)\\n    return rounded_shares\",\"passed\":2,\"total\":2,\"tries\":1,\"changed\":\"Initial implementation of bill splitter adhering strictly to all rules.\"}"
+   },
+   "time": "2026-12-31T04:32:35.750199Z"
+  },
+  {
+   "id": 51,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "progress",
+   "data": {
+    "task": "a1e6707fa4353868",
+    "helper": "breaker",
+    "name": "Breaker 1",
+    "text": "writing cases to break it"
+   },
+   "time": "2026-12-31T04:32:35.751490Z"
+  },
+  {
+   "id": 52,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "copy_opened",
+   "data": {
+    "task": "a1e6707fa4353868",
+    "helper": "breaker",
+    "name": "Breaker 1",
+    "sprite": "lab2-orbit-live-284f8d10-copy-673c202d61",
+    "seconds": 0.0
+   },
+   "time": "2026-12-31T04:32:35.752540Z"
+  },
+  {
+   "id": 53,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "copy_sealed",
+   "data": {
+    "task": "a1e6707fa4353868",
+    "helper": "breaker",
+    "name": "Breaker 1",
+    "sprite": "lab2-orbit-live-284f8d10-copy-673c202d61",
+    "seconds": 0.582
+   },
+   "time": "2026-12-31T04:32:35.753658Z"
+  },
+  {
+   "id": 54,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "copy_deleted",
+   "data": {
+    "task": "a8af2bee1b4ee6c3",
+    "helper": "builder",
+    "name": "Builder 1",
+    "sprite": "lab2-orbit-live-284f8d10-copy-daafb8a7a1",
+    "seconds": 4.352
+   },
+   "time": "2026-12-31T04:32:35.875103Z"
+  },
+  {
+   "id": 55,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "model_called",
+   "data": {
+    "role": "breaker",
+    "name": "Breaker 1",
+    "model": "gemini-3.5-flash-lite",
+    "tokens": 2249,
+    "seconds": 1.589
+   },
+   "time": "2026-12-31T04:32:37.344500Z"
+  },
+  {
+   "id": 56,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "copy_running",
+   "data": {
+    "task": "a1e6707fa4353868",
+    "helper": "breaker",
+    "name": "Breaker 1",
+    "sprite": "lab2-orbit-live-284f8d10-copy-673c202d61",
+    "seconds": 1.89
+   },
+   "time": "2026-12-31T04:32:37.642528Z"
+  },
+  {
+   "id": 57,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "copy_finished",
+   "data": {
+    "task": "a1e6707fa4353868",
+    "helper": "breaker",
+    "name": "Breaker 1",
+    "sprite": "lab2-orbit-live-284f8d10-copy-673c202d61",
+    "seconds": 0.148
+   },
+   "time": "2026-12-31T04:32:37.982407Z"
+  },
+  {
+   "id": 58,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "progress",
+   "data": {
+    "task": "a1e6707fa4353868",
+    "helper": "breaker",
+    "name": "Breaker 1",
+    "text": "Builder 1 missed 1 of 7 of my cases"
+   },
+   "time": "2026-12-31T04:32:37.984877Z"
+  },
+  {
+   "id": 59,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "finding_shared",
+   "data": {
+    "name": "Breaker 1",
+    "text": "For split_bill(**{\"eats_no_meat\": [\"Ravi\"], \"items\": [{\"is_meat\": true, \"name\": \"steak\", \"price\": 100, \"shared_by\": [\"Ravi\", \"Ana\"]}], \"total\": 100}): a program raised ValueError where I expect {\"Ana\": 100.0, \"Ravi\": 0.0} (rule 3).",
+    "proven": 0
+   },
+   "time": "2026-12-31T04:32:37.988617Z"
+  },
+  {
+   "id": 60,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "finding_posted",
+   "data": {
+    "task": "a1e6707fa4353868",
+    "helper": "breaker",
+    "name": "Breaker 1",
+    "finding": 2,
+    "type": "result",
+    "text": "{\"cases\":[{\"id\":\"1cc481669e\",\"given\":\"{\\\"eats_no_meat\\\": [\\\"Ravi\\\"], \\\"items\\\": [{\\\"is_meat\\\": false, \\\"name\\\": \\\"veg curry\\\", \\\"price\\\": 300, \\\"shared_by\\\": [\\\"Ravi\\\", \\\"Ana\\\", \\\"Bo\\\"]}, {\\\"is_meat\\\": true, \\\"name\\\": \\\"chicken\\\", \\\"price\\\": 900, \\\"shared_by\\\": [\\\"Ravi\\\", \\\"Ana\\\", \\\"Bo\\\"]}, {\\\"is_meat\\\": false, \\\"name\\\": \\\"rice\\\", \\\"price\\\": 600, \\\"shared_by\\\": [\\\"Ravi\\\", \\\"Ana\\\", \\\"Bo\\\"]}], \\\"total\\\": 1800}\",\"expected\":\"\",\"error\":true,\"rule\":2},{\"id\":\"e8cb8842a6\",\"given\":\"{\\\"eats_no_meat\\\": [\\\"Ravi\\\"], \\\"items\\\": [{\\\"is_meat\\\": true, \\\"name\\\": \\\"soup\\\", \\\"price\\\": 180, \\\"shared_by\\\": [\\\"Ana\\\", \\\"Bo\\\"]}], \\\"total\\\": 180}\",\"expected\":\"{\\\"Ana\\\": 90.0, \\\"Bo\\\": 90.0}\",\"error\":false,\"rule\":1},{\"id\":\"63cb15a87f\",\"given\":\"{\\\"eats_no_meat\\\": [\\\"Ravi\\\"], \\\"items\\\": [{\\\"is_meat\\\": true, \\\"name\\\": \\\"steak\\\", \\\"price\\\": 100, \\\"shared_by\\\": [\\\"Ravi\\\", \\\"Ana\\\"]}], \\\"total\\\": 100}\",\"expected\":\"{\\\"Ana\\\": 100.0, \\\"Ravi\\\": 0.0}\",\"error\":false,\"rule\":3},{\"id\":\"09dbce3bc9\",\"given\":\"{\\\"eats_no_meat\\\": [], \\\"items\\\": [{\\\"is_meat\\\": false, \\\"name\\\": \\\"salad\\\", \\\"price\\\": 100, \\\"shared_by\\\": [\\\"Ana\\\"]}, {\\\"is_meat\\\": false, \\\"name\\\": \\\"soup\\\", \\\"price\\\": 150, \\\"shared_by\\\": [\\\"Ana\\\"]}], \\\"total\\\": 200}\",\"expected\":\"\",\"error\":true,\"rule\":4},{\"id\":\"de7e49e5af\",\"given\":\"{\\\"eats_no_meat\\\": [], \\\"items\\\": [{\\\"is_meat\\\": true, \\\"name\\\": \\\"steak\\\", \\\"price\\\": -100, \\\"shared_by\\\": [\\\"Ana\\\"]}], \\\"total\\\": 100}\",\"expected\":\"\",\"error\":true,\"rule\":5},{\"id\":\"b79fb04ff3\",\"given\":\"{\\\"eats_no_meat\\\": [], \\\"items\\\": [{\\\"is_meat\\\": true, \\\"name\\\": \\\"steak\\\", \\\"price\\\": -100, \\\"shared_by\\\": [\\\"Ana\\\"]}], \\\"total\\\": -100}\",\"expected\":\"\",\"error\":true,\"rule\":5},{\"id\":\"b4d20bf3e7\",\"given\":\"{\\\"eats_no_meat\\\": [], \\\"items\\\": [{\\\"is_meat\\\": false, \\\"name\\\": \\\"bread\\\", \\\"price\\\": 10, \\\"shared_by\\\": [\\\"Ana\\\", \\\"Bo\\\", \\\"Charlie\\\"]}], \\\"total\\\": 10}\",\"expected\":\"{\\\"Ana\\\": 3.34, \\\"Bo\\\": 3.33, \\\"Charlie\\\": 3.33}\",\"error\":false,\"rule\":6}]}"
+   },
+   "time": "2026-12-31T04:32:37.990622Z"
+  },
+  {
+   "id": 61,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "task_state",
+   "data": {
+    "task": "a1e6707fa4353868",
+    "helper": "breaker",
+    "name": "Breaker 1",
+    "state": "done",
+    "why": null
+   },
+   "time": "2026-12-31T04:32:37.990663Z"
+  },
+  {
+   "id": 62,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "job_state",
+   "data": {
+    "state": "checking",
+    "summary": null,
+    "why": null
+   },
+   "time": "2026-12-31T04:32:37.993288Z"
+  },
+  {
+   "id": 63,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "job_state",
+   "data": {
+    "state": "working",
+    "summary": null,
+    "why": null
+   },
+   "time": "2026-12-31T04:32:37.995839Z"
+  },
+  {
+   "id": 64,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "task_added",
+   "data": {
+    "task": "d2e0530ae9e2fa2e",
+    "helper": "judge",
+    "key": "judge-1-r3",
+    "name": "Judge 1"
+   },
+   "time": "2026-12-31T04:32:37.995972Z"
+  },
+  {
+   "id": 65,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "task_state",
+   "data": {
+    "task": "d2e0530ae9e2fa2e",
+    "helper": "judge",
+    "name": "Judge 1",
+    "state": "running",
+    "why": null
+   },
+   "time": "2026-12-31T04:32:37.997798Z"
+  },
+  {
+   "id": 66,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "finding_passed",
+   "data": {
+    "task": "d2e0530ae9e2fa2e",
+    "helper": "judge",
+    "name": "Judge 1",
+    "finding": 1,
+    "sender": "Builder 1",
+    "text": "{\"name\":\"Builder 1\",\"program\":\"def split_bill(total, items, eats_no_meat):\\n    if total < 0:\\n        raise ValueError('Negative total')\\n    item_sum = sum((item['price'] for item in items))\\n    if abs(total - item_sum) > 1e-09:\\n        raise ValueError('Total does not match item sum')\\n    all_people = set()\\n    for item in items:\\n        if item['price'] < 0:\\n            raise ValueError('Negative price')\\n        for p in item['shared_by']:\\n            all_people.add(p)\\n    shares = {p: 0.0 for p in all_people}\\n    for item in items:\\n        price = item['price']\\n        is_meat = item['is_meat']\\n        shared_by = item['shared_by']\\n        valid_sharers = []\\n        for p in shared_by:\\n            if is_meat and p in eats_no_meat:\\n                raise ValueError(f\\\"{p} eats no meat but is assigned to meat {item['name']}\\\")\\n            valid_sharers.append(p)\\n        if not valid_sharers:\\n            if price > 0:\\n                raise ValueError('No valid sharers for item')\\n            continue\\n        share_per_person = price / len(valid_sharers)\\n        for p in valid_sharers:\\n            shares[p] += share_per_person\\n    rounded_shares = {}\\n    total_rounded = 0.0\\n    sorted_people = sorted(list(all_people))\\n    for p in sorted_people:\\n        val = round(shares[p], 2)\\n        rounded_shares[p] = val\\n        total_rounded += val\\n    diff = round(total - total_rounded, 2)\\n    if sorted_people and abs(diff) > 0:\\n        rounded_shares[sorted_people[0]] = round(rounded_shares[sorted_people[0]] + diff, 2)\\n    return rounded_shares\",\"passed\":2,\"total\":2,\"tries\":1,\"changed\":\"Initial implementation of bill splitter adhering strictly to all rules.\"}"
+   },
+   "time": "2026-12-31T04:32:37.997890Z"
+  },
+  {
+   "id": 67,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "finding_passed",
+   "data": {
+    "task": "d2e0530ae9e2fa2e",
+    "helper": "judge",
+    "name": "Judge 1",
+    "finding": 2,
+    "sender": "Breaker 1",
+    "text": "{\"cases\":[{\"id\":\"1cc481669e\",\"given\":\"{\\\"eats_no_meat\\\": [\\\"Ravi\\\"], \\\"items\\\": [{\\\"is_meat\\\": false, \\\"name\\\": \\\"veg curry\\\", \\\"price\\\": 300, \\\"shared_by\\\": [\\\"Ravi\\\", \\\"Ana\\\", \\\"Bo\\\"]}, {\\\"is_meat\\\": true, \\\"name\\\": \\\"chicken\\\", \\\"price\\\": 900, \\\"shared_by\\\": [\\\"Ravi\\\", \\\"Ana\\\", \\\"Bo\\\"]}, {\\\"is_meat\\\": false, \\\"name\\\": \\\"rice\\\", \\\"price\\\": 600, \\\"shared_by\\\": [\\\"Ravi\\\", \\\"Ana\\\", \\\"Bo\\\"]}], \\\"total\\\": 1800}\",\"expected\":\"\",\"error\":true,\"rule\":2},{\"id\":\"e8cb8842a6\",\"given\":\"{\\\"eats_no_meat\\\": [\\\"Ravi\\\"], \\\"items\\\": [{\\\"is_meat\\\": true, \\\"name\\\": \\\"soup\\\", \\\"price\\\": 180, \\\"shared_by\\\": [\\\"Ana\\\", \\\"Bo\\\"]}], \\\"total\\\": 180}\",\"expected\":\"{\\\"Ana\\\": 90.0, \\\"Bo\\\": 90.0}\",\"error\":false,\"rule\":1},{\"id\":\"63cb15a87f\",\"given\":\"{\\\"eats_no_meat\\\": [\\\"Ravi\\\"], \\\"items\\\": [{\\\"is_meat\\\": true, \\\"name\\\": \\\"steak\\\", \\\"price\\\": 100, \\\"shared_by\\\": [\\\"Ravi\\\", \\\"Ana\\\"]}], \\\"total\\\": 100}\",\"expected\":\"{\\\"Ana\\\": 100.0, \\\"Ravi\\\": 0.0}\",\"error\":false,\"rule\":3},{\"id\":\"09dbce3bc9\",\"given\":\"{\\\"eats_no_meat\\\": [], \\\"items\\\": [{\\\"is_meat\\\": false, \\\"name\\\": \\\"salad\\\", \\\"price\\\": 100, \\\"shared_by\\\": [\\\"Ana\\\"]}, {\\\"is_meat\\\": false, \\\"name\\\": \\\"soup\\\", \\\"price\\\": 150, \\\"shared_by\\\": [\\\"Ana\\\"]}], \\\"total\\\": 200}\",\"expected\":\"\",\"error\":true,\"rule\":4},{\"id\":\"de7e49e5af\",\"given\":\"{\\\"eats_no_meat\\\": [], \\\"items\\\": [{\\\"is_meat\\\": true, \\\"name\\\": \\\"steak\\\", \\\"price\\\": -100, \\\"shared_by\\\": [\\\"Ana\\\"]}], \\\"total\\\": 100}\",\"expected\":\"\",\"error\":true,\"rule\":5},{\"id\":\"b79fb04ff3\",\"given\":\"{\\\"eats_no_meat\\\": [], \\\"items\\\": [{\\\"is_meat\\\": true, \\\"name\\\": \\\"steak\\\", \\\"price\\\": -100, \\\"shared_by\\\": [\\\"Ana\\\"]}], \\\"total\\\": -100}\",\"expected\":\"\",\"error\":true,\"rule\":5},{\"id\":\"b4d20bf3e7\",\"given\":\"{\\\"eats_no_meat\\\": [], \\\"items\\\": [{\\\"is_meat\\\": false, \\\"name\\\": \\\"bread\\\", \\\"price\\\": 10, \\\"shared_by\\\": [\\\"Ana\\\", \\\"Bo\\\", \\\"Charlie\\\"]}], \\\"total\\\": 10}\",\"expected\":\"{\\\"Ana\\\": 3.34, \\\"Bo\\\": 3.33, \\\"Charlie\\\": 3.33}\",\"error\":false,\"rule\":6}]}"
+   },
+   "time": "2026-12-31T04:32:37.997919Z"
+  },
+  {
+   "id": 68,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "progress",
+   "data": {
+    "task": "d2e0530ae9e2fa2e",
+    "helper": "judge",
+    "name": "Judge 1",
+    "text": "running 8 cases on 1 programs"
+   },
+   "time": "2026-12-31T04:32:38.000946Z"
+  },
+  {
+   "id": 69,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "copy_opened",
+   "data": {
+    "task": "d2e0530ae9e2fa2e",
+    "helper": "judge",
+    "name": "Judge 1",
+    "sprite": "lab2-orbit-live-284f8d10-copy-3da82a414a",
+    "seconds": 0.0
+   },
+   "time": "2026-12-31T04:32:38.002929Z"
+  },
+  {
+   "id": 70,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "copy_sealed",
+   "data": {
+    "task": "d2e0530ae9e2fa2e",
+    "helper": "judge",
+    "name": "Judge 1",
+    "sprite": "lab2-orbit-live-284f8d10-copy-3da82a414a",
+    "seconds": 0.585
+   },
+   "time": "2026-12-31T04:32:38.004516Z"
+  },
+  {
+   "id": 71,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "copy_running",
+   "data": {
+    "task": "d2e0530ae9e2fa2e",
+    "helper": "judge",
+    "name": "Judge 1",
+    "sprite": "lab2-orbit-live-284f8d10-copy-3da82a414a",
+    "seconds": 0.285
+   },
+   "time": "2026-12-31T04:32:38.288236Z"
+  },
+  {
+   "id": 72,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "copy_finished",
+   "data": {
+    "task": "d2e0530ae9e2fa2e",
+    "helper": "judge",
+    "name": "Judge 1",
+    "sprite": "lab2-orbit-live-284f8d10-copy-3da82a414a",
+    "seconds": 0.158
+   },
+   "time": "2026-12-31T04:32:38.624714Z"
+  },
+  {
+   "id": 73,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "model_switched",
+   "data": {
+    "role": "orbit",
+    "name": null,
+    "model": "gemini-3.5-flash-lite",
+    "instead_of": "gemini-3.8-flash"
+   },
+   "time": "2026-12-31T04:32:38.627106Z"
+  },
+  {
+   "id": 74,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "copy_deleted",
+   "data": {
+    "task": "a1e6707fa4353868",
+    "helper": "breaker",
+    "name": "Breaker 1",
+    "sprite": "lab2-orbit-live-284f8d10-copy-673c202d61",
+    "seconds": 3.371
+   },
+   "time": "2026-12-31T04:32:39.123709Z"
+  },
+  {
+   "id": 75,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "model_called",
+   "data": {
+    "role": "orbit",
+    "name": null,
+    "model": "gemini-3.5-flash-lite",
+    "tokens": 548,
+    "seconds": 0.618
+   },
+   "time": "2026-12-31T04:32:39.246524Z"
+  },
+  {
+   "id": 76,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "progress",
+   "data": {
+    "task": "d2e0530ae9e2fa2e",
+    "helper": "judge",
+    "name": "Judge 1",
+    "text": "dropped a case rule 3 does not support: {\"eats_no_meat\": [\"Ravi\"], \"items\": [{\"is_meat\": true, \"name\": \"steak\", \"price\": 100, \"shared_by\": [\"Ravi\", \"Ana\"]}], \"total\": 100} -> {\"Ana\": 100.0, \"Ravi\": 0.0}"
+   },
+   "time": "2026-12-31T04:32:39.248343Z"
+  },
+  {
+   "id": 77,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "progress",
+   "data": {
+    "task": "d2e0530ae9e2fa2e",
+    "helper": "judge",
+    "name": "Judge 1",
+    "text": "1. Builder 1 passed 7 of 7 in 0.16s"
+   },
+   "time": "2026-12-31T04:32:39.250697Z"
+  },
+  {
+   "id": 78,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "progress",
+   "data": {
+    "task": "d2e0530ae9e2fa2e",
+    "helper": "judge",
+    "name": "Judge 1",
+    "text": "running the best program on your numbers"
+   },
+   "time": "2026-12-31T04:32:39.252317Z"
+  },
+  {
+   "id": 79,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "copy_deleted",
+   "data": {
+    "task": "d2e0530ae9e2fa2e",
+    "helper": "judge",
+    "name": "Judge 1",
+    "sprite": "lab2-orbit-live-284f8d10-copy-3da82a414a",
+    "seconds": 1.492
+   },
+   "time": "2026-12-31T04:32:39.494664Z"
+  },
+  {
+   "id": 80,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "copy_opened",
+   "data": {
+    "task": "d2e0530ae9e2fa2e",
+    "helper": "judge",
+    "name": "Judge 1",
+    "sprite": "lab2-orbit-live-284f8d10-copy-d162a3a46b",
+    "seconds": 1.79
+   },
+   "time": "2026-12-31T04:32:41.044293Z"
+  },
+  {
+   "id": 81,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "copy_sealed",
+   "data": {
+    "task": "d2e0530ae9e2fa2e",
+    "helper": "judge",
+    "name": "Judge 1",
+    "sprite": "lab2-orbit-live-284f8d10-copy-d162a3a46b",
+    "seconds": 0.597
+   },
+   "time": "2026-12-31T04:32:41.047131Z"
+  },
+  {
+   "id": 82,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "copy_running",
+   "data": {
+    "task": "d2e0530ae9e2fa2e",
+    "helper": "judge",
+    "name": "Judge 1",
+    "sprite": "lab2-orbit-live-284f8d10-copy-d162a3a46b",
+    "seconds": 0.288
+   },
+   "time": "2026-12-31T04:32:41.331873Z"
+  },
+  {
+   "id": 83,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "copy_finished",
+   "data": {
+    "task": "d2e0530ae9e2fa2e",
+    "helper": "judge",
+    "name": "Judge 1",
+    "sprite": "lab2-orbit-live-284f8d10-copy-d162a3a46b",
+    "seconds": 0.162
+   },
+   "time": "2026-12-31T04:32:41.669488Z"
+  },
+  {
+   "id": 84,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "finding_posted",
+   "data": {
+    "task": "d2e0530ae9e2fa2e",
+    "helper": "judge",
+    "name": "Judge 1",
+    "finding": 3,
+    "type": "result",
+    "text": "{\"ranked\":[{\"name\":\"Builder 1\",\"program\":\"def split_bill(total, items, eats_no_meat):\\n    if total < 0:\\n        raise ValueError('Negative total')\\n    item_sum = sum((item['price'] for item in items))\\n    if abs(total - item_sum) > 1e-09:\\n        raise ValueError('Total does not match item sum')\\n    all_people = set()\\n    for item in items:\\n        if item['price'] < 0:\\n            raise ValueError('Negative price')\\n        for p in item['shared_by']:\\n            all_people.add(p)\\n    shares = {p: 0.0 for p in all_people}\\n    for item in items:\\n        price = item['price']\\n        is_meat = item['is_meat']\\n        shared_by = item['shared_by']\\n        valid_sharers = []\\n        for p in shared_by:\\n            if is_meat and p in eats_no_meat:\\n                raise ValueError(f\\\"{p} eats no meat but is assigned to meat {item['name']}\\\")\\n            valid_sharers.append(p)\\n        if not valid_sharers:\\n            if price > 0:\\n                raise ValueError('No valid sharers for item')\\n            continue\\n        share_per_person = price / len(valid_sharers)\\n        for p in valid_sharers:\\n            shares[p] += share_per_person\\n    rounded_shares = {}\\n    total_rounded = 0.0\\n    sorted_people = sorted(list(all_people))\\n    for p in sorted_people:\\n        val = round(shares[p], 2)\\n        rounded_shares[p] = val\\n        total_rounded += val\\n    diff = round(total - total_rounded, 2)\\n    if sorted_people and abs(diff) > 0:\\n        rounded_shares[sorted_people[0]] = round(rounded_shares[sorted_people[0]] + diff, 2)\\n    return rounded_shares\",\"passed\":7,\"total\":7,\"seconds\":0.158,\"faults\":[]}],\"cases\":[{\"id\":\"d21cafb2fb\",\"given\":\"{\\\"eats_no_meat\\\": [\\\"Ravi\\\"], \\\"items\\\": [{\\\"is_meat\\\": false, \\\"name\\\": \\\"veg curry\\\", \\\"price\\\": 300, \\\"shared_by\\\": [\\\"Ravi\\\", \\\"Ana\\\", \\\"Bo\\\"]}, {\\\"is_meat\\\": true, \\\"name\\\": \\\"chicken\\\", \\\"price\\\": 900, \\\"shared_by\\\": [\\\"Ana\\\", \\\"Bo\\\"]}, {\\\"is_meat\\\": false, \\\"name\\\": \\\"rice\\\", \\\"price\\\": 600, \\\"shared_by\\\": [\\\"Ravi\\\", \\\"Ana\\\", \\\"Bo\\\"]}], \\\"total\\\": 1800}\",\"expected\":\"{\\\"Ana\\\": 750.0, \\\"Bo\\\": 750.0, \\\"Ravi\\\": 300.0}\",\"error\":false,\"rule\":1},{\"id\":\"1cc481669e\",\"given\":\"{\\\"eats_no_meat\\\": [\\\"Ravi\\\"], \\\"items\\\": [{\\\"is_meat\\\": false, \\\"name\\\": \\\"veg curry\\\", \\\"price\\\": 300, \\\"shared_by\\\": [\\\"Ravi\\\", \\\"Ana\\\", \\\"Bo\\\"]}, {\\\"is_meat\\\": true, \\\"name\\\": \\\"chicken\\\", \\\"price\\\": 900, \\\"shared_by\\\": [\\\"Ravi\\\", \\\"Ana\\\", \\\"Bo\\\"]}, {\\\"is_meat\\\": false, \\\"name\\\": \\\"rice\\\", \\\"price\\\": 600, \\\"shared_by\\\": [\\\"Ravi\\\", \\\"Ana\\\", \\\"Bo\\\"]}], \\\"total\\\": 1800}\",\"expected\":\"\",\"error\":true,\"rule\":2},{\"id\":\"e8cb8842a6\",\"given\":\"{\\\"eats_no_meat\\\": [\\\"Ravi\\\"], \\\"items\\\": [{\\\"is_meat\\\": true, \\\"name\\\": \\\"soup\\\", \\\"price\\\": 180, \\\"shared_by\\\": [\\\"Ana\\\", \\\"Bo\\\"]}], \\\"total\\\": 180}\",\"expected\":\"{\\\"Ana\\\": 90.0, \\\"Bo\\\": 90.0}\",\"error\":false,\"rule\":1},{\"id\":\"09dbce3bc9\",\"given\":\"{\\\"eats_no_meat\\\": [], \\\"items\\\": [{\\\"is_meat\\\": false, \\\"name\\\": \\\"salad\\\", \\\"price\\\": 100, \\\"shared_by\\\": [\\\"Ana\\\"]}, {\\\"is_meat\\\": false, \\\"name\\\": \\\"soup\\\", \\\"price\\\": 150, \\\"shared_by\\\": [\\\"Ana\\\"]}], \\\"total\\\": 200}\",\"expected\":\"\",\"error\":true,\"rule\":4},{\"id\":\"de7e49e5af\",\"given\":\"{\\\"eats_no_meat\\\": [], \\\"items\\\": [{\\\"is_meat\\\": true, \\\"name\\\": \\\"steak\\\", \\\"price\\\": -100, \\\"shared_by\\\": [\\\"Ana\\\"]}], \\\"total\\\": 100}\",\"expected\":\"\",\"error\":true,\"rule\":5},{\"id\":\"b79fb04ff3\",\"given\":\"{\\\"eats_no_meat\\\": [], \\\"items\\\": [{\\\"is_meat\\\": true, \\\"name\\\": \\\"steak\\\", \\\"price\\\": -100, \\\"shared_by\\\": [\\\"Ana\\\"]}], \\\"total\\\": -100}\",\"expected\":\"\",\"error\":true,\"rule\":5},{\"id\":\"b4d20bf3e7\",\"given\":\"{\\\"eats_no_meat\\\": [], \\\"items\\\": [{\\\"is_meat\\\": false, \\\"name\\\": \\\"bread\\\", \\\"price\\\": 10, \\\"shared_by\\\": [\\\"Ana\\\", \\\"Bo\\\", \\\"Charlie\\\"]}], \\\"total\\\": 10}\",\"expected\":\"{\\\"Ana\\\": 3.34, \\\"Bo\\\": 3.33, \\\"Charlie\\\": 3.33}\",\"error\":false,\"rule\":6}],\"checked\":[],\"dropped\":1,\"answer\":\"{\\\"value\\\": {\\\"Ana\\\": 750.0, \\\"Bo\\\": 750.0, \\\"Ravi\\\": 300.0}}\"}"
+   },
+   "time": "2026-12-31T04:32:41.671596Z"
+  },
+  {
+   "id": 85,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "task_state",
+   "data": {
+    "task": "d2e0530ae9e2fa2e",
+    "helper": "judge",
+    "name": "Judge 1",
+    "state": "done",
+    "why": null
+   },
+   "time": "2026-12-31T04:32:41.671628Z"
+  },
+  {
+   "id": 86,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "job_state",
+   "data": {
+    "state": "checking",
+    "summary": null,
+    "why": null
+   },
+   "time": "2026-12-31T04:32:41.673566Z"
+  },
+  {
+   "id": 87,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "job_state",
+   "data": {
+    "state": "done",
+    "summary": "For your numbers:\n  Ana: 750.00\n  Bo: 750.00\n  Ravi: 300.00\n(I used total 1800, items (name veg curry, price 300, is meat no, shared by (Ravi, Ana, Bo); name chicken, price 900, is meat yes, shared by (Ana, Bo); name rice, price 600, is meat no, shared by (Ravi, Ana, Bo)), eats no meat (Ravi).)\nBuilder 1 passed 7 of 7 cases: split_bill(total, items, eats_no_meat).\nI chose: Each item's price is divided equally among the people in its shared_by list.\nI chose: If an item is_meat is true, any person listed in eats_no_meat cannot share it or be assigned any cost for it; if such a person is in shared_by, raise ValueError.\nI chose: If a person in eats_no_meat is excluded from a meat item, the item's price is divided equally only among the remaining people in its shared_by list who do not eat no meat.\nI chose: If total does not equal the sum of all item prices, raise ValueError.\nI chose: If any item price is negative, or total is negative, raise ValueError.\nI chose: All amounts are rounded to 2 decimal places. Any leftover cent from rounding is added to the first person's share.",
+    "why": null
+   },
+   "time": "2026-12-31T04:32:41.675391Z"
+  },
+  {
+   "id": 88,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "memory_saved",
+   "data": {
+    "memory": "a2ceaf0a2fbcb74d2912b05e",
+    "type": "work",
+    "text": "Split 1800 between Ravi, Ana and Bo. Items: veg curry 300, chicken 900, rice 600. Ravi eats no meat. (ended done)"
+   },
+   "time": "2026-12-31T04:32:42.088389Z"
+  },
+  {
+   "id": 89,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "memory_saved",
+   "data": {
+    "memory": "d33bd0cc6776c5a6d061b1a8",
+    "type": "likes",
+    "text": "Asked 'Who ordered the chicken, veg curry, and rice?', the owner said: Everyone shared the veg curry and the rice. Ana and Bo shared the chicken."
+   },
+   "time": "2026-12-31T04:32:42.364911Z"
+  },
+  {
+   "id": 90,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "not_kept",
+   "data": {
+    "why": "the program has 1e-09 written into it, not passed in"
+   },
+   "time": "2026-12-31T04:32:42.367568Z"
+  },
+  {
+   "id": 91,
+   "job_id": "48d6f8490ee912d1",
+   "kind": "copy_deleted",
+   "data": {
+    "task": "d2e0530ae9e2fa2e",
+    "helper": "judge",
+    "name": "Judge 1",
+    "sprite": "lab2-orbit-live-284f8d10-copy-d162a3a46b",
+    "seconds": 1.534
+   },
+   "time": "2026-12-31T04:32:42.577993Z"
+  }
+ ]
+}

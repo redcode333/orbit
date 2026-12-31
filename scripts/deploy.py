@@ -2,6 +2,7 @@
 
     uv run python scripts/deploy.py        # deploy the last commit
     uv run python scripts/deploy.py key    # copy the owner key to the clipboard
+    uv run python scripts/deploy.py replay JOB_ID    # keep a live job as the replay
 
 Needs `fly` signed in, and the SPRITES_TOKEN that running Orbit here already uses. Nothing secret
 goes to the Sprite and nothing secret is printed.
@@ -20,6 +21,7 @@ from orbit.lab.connect import read_token
 from orbit.lab.fly import FlyClient
 from orbit.lab.golden import ensure_golden
 from orbit.paths import data_dir
+from orbit.site import REPLAY
 
 NAME = "orbit-live"
 # The golden Sprite and every copy of it carry this, and the grants reach nothing without it.
@@ -144,9 +146,34 @@ def copy_key() -> None:
     print("The owner key is on your clipboard. Paste it into the panel's sign-in box.")
 
 
+def record(job_id: str) -> None:
+    """Write one finished job's events to the replay file, exactly as the database holds them."""
+    if not job_id.isalnum():
+        raise SystemExit("that is not a job id")
+    code = f"""
+import json, sys
+from orbit.db import Database
+from orbit.paths import data_dir
+from orbit.store import Store
+events = Store(Database(data_dir() / "orbit.db")).job_events("{job_id}")
+done = [e for e in events if e.kind == "job_state" and e.data.get("state") == "done"]
+if not done:
+    sys.exit("that job did not finish")
+made = [e.model_dump(mode="json") for e in events]
+print(json.dumps({{"recorded": made[0]["time"], "events": made}}))
+"""
+    said = on_sprite(f"cd {APP} && ORBIT_HOME={DATA} .venv/bin/python -", data=code.encode())
+    found = json.loads(said[said.index("{") :])
+    REPLAY.write_bytes((json.dumps(found, indent=1) + "\n").encode())
+    print(f"kept {len(found['events'])} events in {REPLAY.name}. Commit it and deploy.")
+
+
 def main() -> None:
     if sys.argv[1:] == ["key"]:
         copy_key()
+        return
+    if len(sys.argv) == 3 and sys.argv[1] == "replay":
+        record(sys.argv[2])
         return
     prepare()
     on_sprite("sprite-env services stop orbit", check=False)
