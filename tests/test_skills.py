@@ -37,7 +37,8 @@ class Fake:
             items = [{"repository": {"full_name": r}, "path": p} for r, p in hits]
             return httpx.Response(200, json={"items": items})
         if "/contents/" in path and request.method == "GET":
-            text = base64.b64encode(b"Draw with care.").decode()
+            long = "/b/big/" in path
+            text = base64.b64encode(b"Draw with care." + b" " * 90_000 * long).decode()
             return httpx.Response(200, json={"content": text, "sha": "abc"})
         if "/git/ref/heads/" in path:
             return httpx.Response(200, json={"object": {"sha": "head"}})
@@ -66,6 +67,11 @@ async def test_skills_are_public_ones_with_the_best_first(github: tuple[GitHub, 
     skills = await client.skills("drawing")
     assert [s.repo for s in skills] == ["b/big", "a/small"]
     assert skills[1].title == "draw" and skills[1].text == "Draw with care."
+
+
+async def test_a_long_file_is_not_changed(github: tuple[GitHub, Fake]) -> None:
+    with pytest.raises(GitHubError):
+        await github[0].file("b/big", "SKILL.md")
 
 
 async def test_a_pull_request_goes_on_a_new_branch_only(github: tuple[GitHub, Fake]) -> None:

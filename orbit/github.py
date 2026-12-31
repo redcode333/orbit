@@ -102,8 +102,16 @@ class GitHub:
             if not about.get("private"):
                 ranked.append((int(about.get("stargazers_count") or 0), repo, path, about))
         skills: list[Skill] = []
-        for stars, repo, path, about in sorted(ranked, key=lambda r: -r[0])[:OFFERED]:
-            text, _ = await self.file(repo, path)
+        for stars, repo, path, about in sorted(ranked, key=lambda r: -r[0]):
+            if len(skills) == OFFERED:
+                break
+            try:
+                # A long skill is read from the start, as far as is used.
+                text, _ = await self.file(repo, path, cut=True)
+            except GitHubError:
+                continue
+            if not text.strip():
+                continue
             folder = path.rsplit("/", 1)[0] if "/" in path else repo.split("/")[1]
             skills.append(
                 Skill(
@@ -119,7 +127,7 @@ class GitHub:
             )
         return skills
 
-    async def file(self, repo: str, path: str) -> tuple[str, str]:
+    async def file(self, repo: str, path: str, cut: bool = False) -> tuple[str, str]:
         """A text file and its version. Both empty if there is no such file."""
         try:
             found = await self._call("GET", f"/repos/{repo}/contents/{quote(path)}")
@@ -130,8 +138,10 @@ class GitHub:
         try:
             data = base64.b64decode(found["content"])
             if len(data) > LONGEST_FILE:
-                raise GitHubError(f"{path} is too large for me to change safely")
-            return data.decode("utf-8"), str(found["sha"])
+                if not cut:
+                    raise GitHubError(f"{path} is too large for me to change safely")
+                data = data[:LONGEST_FILE]
+            return data.decode("utf-8", "replace" if cut else "strict"), str(found["sha"])
         except (KeyError, TypeError, ValueError):
             raise GitHubError(f"{path} is not a text file") from None
 

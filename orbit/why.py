@@ -26,6 +26,7 @@ def why_failed(job: JobView, judged: str) -> str:
     scouts = [task for task in job.tasks if task.helper == Role.SCOUT]
     searches = dict.fromkeys(task.why for task in scouts if task.why)
     if searches and not any(task.state == TaskState.DONE for task in scouts):
-        also = "The web search also failed" if said else "The web search failed"
+        what = "GitHub" if any(task.brief.github for task in scouts) else "The web search"
+        also = f"{what} also failed" if said else f"{what} failed"
         said.append(f"{also}: {'; '.join(searches)}")
     return "\n".join(said) or "nothing was built"
