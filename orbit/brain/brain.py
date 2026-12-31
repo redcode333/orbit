@@ -94,7 +94,16 @@ class _Line:
 class Model:
     """The brain as one role working on one job."""
 
-    def __init__(self, brain: "Brain", job_id: str, who: Who, name: str | None = None) -> None:
+    def __init__(
+        self,
+        brain: "Brain",
+        job_id: str,
+        who: Who,
+        name: str | None = None,
+        quick: bool = False,
+    ) -> None:
+        # Someone is waiting to hear the answer: the lightest model first, thinking little.
+        self.quick = quick
         self._brain = brain
         self.name = name
         self.job_id = job_id
@@ -151,8 +160,8 @@ class Brain:
             raise BrainError("the brain has no database yet")
         return self._store
 
-    def model(self, job_id: str, who: Who, name: str | None = None) -> Model:
-        return Model(self, job_id, who, name)
+    def model(self, job_id: str, who: Who, name: str | None = None, quick: bool = False) -> Model:
+        return Model(self, job_id, who, name, quick)
 
     # Settings
 
@@ -260,6 +269,10 @@ class Brain:
         catalog = self.provider.catalog
         first = settings.model
         choices = catalog.chain(first)
+        effort = settings.effort
+        if caller.quick:
+            choices = tuple(reversed([model.name for model in catalog.models]))
+            first, effort = choices[0], "minimal"
         # A model that just failed is skipped, unless there is nothing else.
         now_ = time.monotonic()
         awake = [c for c in choices if self._resting.get(c, 0) <= now_]
@@ -270,7 +283,7 @@ class Brain:
                 model=model,
                 system=system,
                 prompt=prompt,
-                thinking=catalog.level(model, settings.effort),
+                thinking=catalog.level(model, effort),
                 images=images,
                 schema_=schema,
             )

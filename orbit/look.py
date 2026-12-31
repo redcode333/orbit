@@ -41,7 +41,7 @@ class Seen(BaseModel):
 async def look(
     brain: Brain, name: str, picture: bytes | None, words: str, earlier: str = ""
 ) -> Seen:
-    model = brain.model(f"{PREFIX}{name}", Who.ORBIT)
+    model = brain.model(f"{PREFIX}{name}", Who.ORBIT, quick=True)
     asked = words.strip()[:MOST_QUESTION] or "What is this?"
     if earlier:
         asked += "\n\n" + as_data("your last exchange, in case they mean it", earlier)

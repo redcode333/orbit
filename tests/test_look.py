@@ -9,7 +9,7 @@ from orbit.api import create_app
 from orbit.brain.brain import Brain
 from orbit.brain.provider import Ask
 from orbit.config import Limits
-from orbit.look import PNG
+from orbit.look import PNG, look
 from orbit.site import SiteOptions, add_site
 
 from .fake_model import FakeProvider
@@ -98,4 +98,21 @@ async def test_a_model_switch_during_a_question_does_not_break_it(tmp_path: Path
     # A call that belongs to no job has nowhere to note a switch. It must not fail for that.
     engine._store.job_event("look-abc", "model_switched", model="other")  # pyright: ignore[reportPrivateUsage]
     assert not engine.events()
+    await engine.close()
+
+
+async def test_a_spoken_question_goes_to_the_lightest_model(tmp_path: Path) -> None:
+    model = FakeProvider()
+    asked: list[Ask] = []
+
+    def answer(ask: Ask) -> str:
+        asked.append(ask)
+        return json.dumps({"answer": "yes"})
+
+    model.otherwise = answer
+    brain = Brain(model, Limits())
+    engine = make_engine(tmp_path / "o.db", one_round(spec("a")), scout=asks_once)  # pyright: ignore[reportArgumentType]
+    brain.attach(engine._store)  # pyright: ignore[reportPrivateUsage]
+    await look(brain, "a", None, "is it?")
+    assert asked[0].model == model.catalog.models[-1].name
     await engine.close()
