@@ -38,13 +38,16 @@ from PySide6.QtWidgets import QMenu, QVBoxLayout, QWidget
 
 from desktop.art import icon, planet
 
-BLACK = QColor("#111214")
+BLACK = QColor("#0d1736")
 # The closed bar, and how near the top of the screen it is pulled flush.
 WIDTH, HEIGHT = 224, 34
 SNAP = 24
 SUN = "#ffb648"
 # How tall each sound bar stands when nothing is being said.
 QUIET = (4, 8, 12, 8, 4)
+# While words are being said the bar widens to hold them, and grows down for more lines.
+WIDEST, MOST_LINES = 520, 4
+WAVES = "#7cc4ff"
 OPEN_MS, FOLD_MS = 420, 260
 # How near the edge of the panel the mouse must be to resize it, and how tall its header is.
 EDGE = 6
@@ -69,7 +72,7 @@ def on_screen(box: QRect) -> QRect:
 
 def bar_shape(width: float, height: float, docked: bool) -> QPainterPath:
     """Stuck to the top edge it is flat above and round below; away from it, round all over."""
-    round_ = height / 2
+    round_ = min(height / 2, CORNER)
     path = QPainterPath()
     path.setFillRule(Qt.FillRule.WindingFill)
     path.addRoundedRect(QRectF(0, 0, width, height), round_, round_)
@@ -98,6 +101,8 @@ class Pill(QWidget):
         self.setFixedSize(WIDTH, HEIGHT)
         self.clicked = lambda: None
         self.listening = False
+        self.words = ""
+        self._lines: list[str] = []
         self._pressed: QPoint | None = None
         self.menu = QMenu(self)
         self.menu.addAction("Minimise", self.showMinimized)
@@ -119,6 +124,32 @@ class Pill(QWidget):
         self.middle = QPoint(box.x() + WIDTH // 2, box.y())
         settings().setValue("pill", self.middle)
 
+    def say(self, words: str) -> None:
+        """Show what is being said, sized to fit. No words puts the bar back as it was."""
+        if words == self.words:
+            return
+        self.words = words
+        metrics = self.fontMetrics()
+        room = WIDEST - 100
+        lines: list[str] = []
+        for word in words.split():
+            if lines and metrics.horizontalAdvance(f"{lines[-1]} {word}") <= room:
+                lines[-1] += f" {word}"
+            else:
+                lines.append(word)
+        # The newest words are the ones kept.
+        if len(lines) > MOST_LINES:
+            lines = lines[-MOST_LINES:]
+            lines[0] = "\u2026 " + lines[0]
+        self._lines = lines
+        longest = max((metrics.horizontalAdvance(line) for line in lines), default=0)
+        width = max(WIDTH, min(WIDEST, longest + 100))
+        height = max(HEIGHT, len(lines) * metrics.lineSpacing() + 16)
+        box = QRect(self.middle.x() - width // 2, self.y(), width, height)
+        self.setFixedSize(width, height)
+        self.move(on_screen(box).topLeft())
+        self.update()
+
     def bars(self) -> list[float]:
         if not self.listening:
             return [float(tall) for tall in QUIET]
@@ -130,12 +161,18 @@ class Pill(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
         up = docked(self.y(), self.geometry().center())
-        painter.fillPath(bar_shape(WIDTH, HEIGHT, up), BLACK)
+        wide, high = self.width(), self.height()
+        painter.fillPath(bar_shape(wide, high, up), BLACK)
         planet(painter, QRectF(10, 2, 30, 30), time.monotonic() * 1.1)
-        painter.setBrush(QColor(SUN))
+        painter.setBrush(QColor(WAVES))
         for place, tall in enumerate(self.bars()):
-            at = QRectF(WIDTH - 44 + place * 6, (HEIGHT - tall) / 2, 3, tall)
+            at = QRectF(wide - 44 + place * 6, (HEIGHT - tall) / 2, 3, tall)
             painter.drawRoundedRect(at, 1.5, 1.5)
+        painter.setPen(QColor("#ffffff"))
+        space = self.fontMetrics().lineSpacing()
+        for number, line in enumerate(self._lines):
+            top = 8 + number * space
+            painter.drawText(QRectF(46, top, wide - 100, space), Qt.AlignmentFlag.AlignLeft, line)
         painter.end()
 
     def contextMenuEvent(self, event: QContextMenuEvent) -> None:
@@ -160,7 +197,7 @@ class Pill(QWidget):
         self._pressed = None
         if self.cursor().shape() == Qt.CursorShape.ClosedHandCursor:
             self.setCursor(Qt.CursorShape.PointingHandCursor)
-            self.rest_at(QPoint(self.x() + WIDTH // 2, self.y()))
+            self.rest_at(QPoint(self.x() + self.width() // 2, self.y()))
         else:
             self.clicked()
 

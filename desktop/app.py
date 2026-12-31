@@ -38,21 +38,21 @@ from PySide6.QtWidgets import (
 from desktop import gesture, picture
 from desktop.art import icon
 from desktop.client import ADDRESS, Client, Refused, save_key, saved_key
-from desktop.island import Island
+from desktop.island import Island, settings
 from desktop.keys import held
 
 FADE_SECONDS = 2.0
 SIGN_IN_MS = 800
 STYLE = """
-QDialog { background: #111214; font-family: "Segoe UI"; }
+QDialog { background: #0d1736; font-family: "Segoe UI"; }
 QLabel { color: #ffffff; }
 QLineEdit, QPlainTextEdit {
-    background: #ffffff; color: #111214; border-radius: 10px; padding: 8px; }
+    background: #ffffff; color: #0d1736; border-radius: 10px; padding: 8px; }
 QPushButton {
-    background: #1f2125; color: #ffffff; border: 1px solid #3a3e47; border-radius: 14px;
+    background: #182650; color: #ffffff; border: 1px solid #32487f; border-radius: 14px;
     padding: 8px 16px; }
-QPushButton#main { background: #ffb648; color: #111214; border-color: #ffb648; }
-QPushButton#main:disabled { background: #6b7180; border-color: #6b7180; }
+QPushButton#main { background: #ffb648; color: #0d1736; border-color: #ffb648; }
+QPushButton#main:disabled { background: #6d86c4; border-color: #6d86c4; }
 """
 
 
@@ -120,7 +120,9 @@ class Page(QWebEnginePage):
         sourceID: str,
     ) -> None:
         # How the panel's fold and close buttons reach the window. Only our page is loaded here.
-        if message in ("orbit-app:fold", "orbit-app:quit", "orbit-app:wide", "orbit-app:narrow"):
+        if message in ("orbit-app:aloud", "orbit-app:silent"):
+            settings().setValue("aloud", "1" if message.endswith("aloud") else "0")
+        elif message in ("orbit-app:fold", "orbit-app:quit", "orbit-app:wide", "orbit-app:narrow"):
             self.asked.emit(message.removeprefix("orbit-app:"))
 
     def _ours(self, url: QUrl) -> bool:
@@ -166,7 +168,8 @@ class Panel(QWebEngineView):
         self._talk_when_ready = False
         self.loadFinished.connect(self._loaded)
         # A moment for the cookie to be stored, or the page would open as a visitor's.
-        home = QUrl(client.address + "/panel?app")
+        aloud = "0" if settings().value("aloud") == "0" else "1"
+        home = QUrl(client.address + "/panel?app&aloud=" + aloud)
         QTimer.singleShot(SIGN_IN_MS, lambda: self.load(home))
 
     def _loaded(self, ok: bool) -> None:
@@ -294,6 +297,7 @@ class Orbit(QObject):
         self.trails: list[Trail] = []
         self.preview: Preview | None = None
         self._ticks = 0
+        self.in_bar = False
         self._timer = QTimer(self)
         self._timer.timeout.connect(self.tick)
         self._timer.start(15)
@@ -315,13 +319,41 @@ class Orbit(QObject):
         code = f"document.documentElement.classList.toggle('docked', {on})"
         self.panel.page().runJavaScript(code)
 
+    def speak_in_bar(self) -> None:
+        """Talking while closed: the bar shows the words, and the panel drops down after."""
+        self.in_bar = True
+        self.panel.talk()
+        # No microphone, or no voice here: open the panel, which says why.
+        QTimer.singleShot(4000, self._nothing_heard)
+
+    def _nothing_heard(self) -> None:
+        if self.in_bar and not self.island.pill.listening and not self.island.pill.words:
+            self.in_bar = False
+            self.island.unfold()
+
+    def heard(self, voice: str, words: str) -> None:
+        pill = self.island.pill
+        was = pill.listening or bool(pill.words)
+        pill.listening = voice == "listening"
+        if self.island.open:
+            self.in_bar = False
+            pill.say("")
+        elif voice:
+            pill.say(words)
+        elif self.in_bar and was:
+            # Finished: the words are in the panel's box, waiting for Enter.
+            self.in_bar = False
+            pill.say("")
+            self.island.unfold()
+
     def look_and_listen(self) -> None:
-        """The bar's sound waves follow the panel's mic."""
+        """The bar follows the panel's mic: its waves, and the words as they arrive."""
 
-        def found(on: object) -> None:
-            self.island.pill.listening = on is True
+        def found(seen: object) -> None:
+            voice, _, words = str(seen or "").partition("\n")
+            self.heard(voice, words)
 
-        code = "!!document.querySelector('#mic.on')"
+        code = "(document.body.dataset.voice||'')+'\\n'+(document.body.dataset.heard||'')"
         self.panel.page().runJavaScript(code, 0, found)
         if self.island.open:
             self.island.dock()
@@ -347,8 +379,10 @@ class Orbit(QObject):
         found = self.gesture.step(ctrl, shift, other, (at.x(), at.y()), time.monotonic())
         self._draw(at)
         if isinstance(found, gesture.Tap):
-            self.island.unfold()
-            self.panel.talk()
+            if self.island.open:
+                self.panel.talk()
+            else:
+                self.speak_in_bar()
         elif isinstance(found, gesture.Circle):
             self._clear()
             # Give the screen a moment to repaint without our line on it.

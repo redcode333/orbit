@@ -40,7 +40,7 @@ const NAMES=['scout','builder','breaker'];
 const RUNNING=['queued','planning','working','checking'];
 const stOf=j=>!j?'off':RUNNING.includes(j.state)?'work':j.state==='question'||j.state==='waiting_for_you'?'need':j.state==='done'?'done':j.state==='failed'?'bad':'off';
 /* Keeps the newer of what it has and what just arrived. */
-function take(j){const old=jobs.get(j.id);if(old&&old.seq>j.seq)return old;jobs.set(j.id,j);if(old&&old.state!==j.state&&(j.state==='done'||j.state==='waiting_for_you'))readOut(j.say);return j}
+function take(j){const old=jobs.get(j.id);if(old&&old.seq>j.seq)return old;jobs.set(j.id,j);if(old&&old.state!==j.state&&['done','failed','question','waiting_for_you'].includes(j.state))readOut(j.say);return j}
 const job=()=>rp?rp.job:jobs.get(cur)||null;
 const newest=()=>[...jobs.values()].reverse();
 /* The team as the settings have it, asleep, for when no job is on screen. */
@@ -220,8 +220,8 @@ $('#add').onclick=()=>fan(!$('#fan').classList.contains('on'));
 function fanState(){[...$('#fan').children].forEach((b,k)=>{if(k<3)b.disabled=(team.roles[NAMES[k]]?.count||1)>5})}
 [0,1,2,3].forEach(k=>{const b=document.createElement('button');b.type='button';b.innerHTML=`<svg viewBox="-26 -26 52 52" aria-hidden="true">${body(k,k===3?'done':'work').replace(/<g transform="translate\(15 -15\).*?<\/g><\/g>/,'')}</svg>${k===3?'Auto':K[k].n}`;b.setAttribute('aria-label',k===3?'Let Orbit pick how many helpers a job needs':'Add a '+K[k].n);
   b.onclick=async()=>{if(k===3){await change('/api/auto',{always_all:false});note='Orbit will use only as many as a job needs.';fan(false);return ui()}const role=NAMES[k],n=team.roles[role]?.count||1;if(n<6)await change('/api/team/'+role,{count:n+1});fanState()};$('#fan').append(b)});
-/* The box grows with what is in it, to three lines, so that spoken words can be read and fixed. */
-function grow(){const q=$('#q');q.style.height='46px';if(q.value)q.style.height=Math.min(86,q.scrollHeight)+'px'}
+/* The box grows with what is in it, to six lines, so that spoken words can be read and fixed. */
+function grow(){const q=$('#q');q.style.height='46px';if(q.value)q.style.height=Math.min(146,q.scrollHeight)+'px';q.scrollTop=q.scrollHeight}
 $('#q').addEventListener('input',grow);
 /* Enter sends. Shift+Enter starts a new line, and a pasted program keeps its lines. */
 $('#q').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('#ask').requestSubmit()}};
@@ -269,6 +269,8 @@ $('#own').onclick=signin;
 /* Voice, for the owner. The words land in the box to be read and sent by hand. Nothing is stored. */
 let taping=null,aloud=false;
 try{aloud=localStorage.getItem('aloud')==='1'}catch{}
+/* The app forgets the page's storage when it closes, so it keeps this itself. It speaks unless told not to. */
+if(P.has('app'))aloud=P.get('aloud')!=='0';
 function voiceUi(){$('#mic').hidden=$('#loud').hidden=!me.voice||!!rp;$('#loud').setAttribute('aria-pressed',aloud);
   $('#mic').classList.toggle('on',!!taping);$('#mic').setAttribute('aria-label',taping?'Stop recording':'Speak')}
 async function record(){
@@ -276,23 +278,30 @@ async function record(){
   note='';
   let stream;try{stream=await navigator.mediaDevices.getUserMedia({audio:true})}catch{note='I cannot use the microphone. Allow it in the browser.';return ui()}
   const rec=new MediaRecorder(stream),parts=[],limit=setTimeout(()=>rec.state==='recording'&&rec.stop(),60000);
-  rec.ondataavailable=e=>parts.push(e.data);
-  rec.onstop=async()=>{clearTimeout(limit);stream.getTracks().forEach(t=>t.stop());taping=null;note='Writing your words…';ui();
-    try{const kind=(rec.mimeType||'audio/webm').split(';')[0];
-      const r=await fetch('/api/listen',{method:'POST',headers:{'X-Orbit':'1','Content-Type':kind},body:new Blob(parts,{type:kind})});
-      const found=await r.json().catch(()=>({}));
-      if(!r.ok)throw new Error(found.detail||'Something went wrong. Try again.');
-      const q=$('#q');note=found.words?'Check the words, then press Enter.':'I heard no words.';
-      if(found.words){q.value=(q.value?q.value+' ':'')+found.words;q.focus();grow()}}
+  const q=$('#q'),before=q.value?q.value+' ':'';let asking=false;
+  const heard=async()=>{const kind=(rec.mimeType||'audio/webm').split(';')[0];
+    const r=await fetch('/api/listen',{method:'POST',headers:{'X-Orbit':'1','Content-Type':kind},body:new Blob(parts,{type:kind})});
+    const found=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error(found.detail||'Something went wrong. Try again.');
+    return found.words};
+  const show=words=>{q.value=before+words;document.body.dataset.heard=words;grow()};
+  /* While the recording runs, everything so far is written out again about once a second. */
+  rec.ondataavailable=async e=>{parts.push(e.data);
+    if(asking||rec.state!=='recording')return;asking=true;
+    try{const words=await heard();if(words&&rec.state==='recording')show(words)}catch{}
+    asking=false};
+  rec.onstop=async()=>{clearTimeout(limit);stream.getTracks().forEach(t=>t.stop());taping=null;document.body.dataset.voice='writing';note='Writing your words…';ui();
+    try{const words=await heard();note=words?'Check the words, then press Enter.':'I heard no words.';
+      if(words){show(words);q.focus()}}
     catch(err){note=err.message}
-    ui()};
-  rec.start();taping=rec;note='Listening. Press the mic again to stop.';ui()}
+    document.body.dataset.voice='';ui()};
+  rec.start(900);taping=rec;document.body.dataset.voice='listening';document.body.dataset.heard='';note='Listening. Press the mic again to stop.';ui()}
 async function readOut(text){
   if(!aloud||!me.voice||rp||!text||text.length>400)return;
   try{const r=await fetch('/api/speak',{method:'POST',headers:{'X-Orbit':'1','Content-Type':'application/json'},body:JSON.stringify({text})});
     if(!r.ok)return;const url=URL.createObjectURL(await r.blob()),sound=new Audio(url);sound.onended=()=>URL.revokeObjectURL(url);await sound.play()}catch{}}
 $('#mic').onclick=record;
-$('#loud').onclick=()=>{aloud=!aloud;try{localStorage.setItem('aloud',aloud?'1':'0')}catch{}note=aloud?'I will read short answers aloud.':'I will stay quiet.';ui()};
+$('#loud').onclick=()=>{aloud=!aloud;try{localStorage.setItem('aloud',aloud?'1':'0')}catch{}if(P.has('app'))console.log(aloud?'orbit-app:aloud':'orbit-app:silent');note=aloud?'I will read short answers aloud.':'I will stay quiet.';ui()};
 $('#inf').onsubmit=async e=>{e.preventDefault();try{await api('POST','/api/login',{key:$('#key').value});$('#key').value='';location.reload()}catch(err){$('#inm').textContent=err.message}};
 $('#out').onclick=async()=>{try{await api('POST','/api/logout')}catch{}location.reload()};
 

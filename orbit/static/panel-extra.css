@@ -39,29 +39,29 @@ html.app .top{cursor:grab;user-select:none}html.app .top :is(button,.seg){cursor
 html.app .top .ic{width:30px;height:30px}
 html.app main.o{width:100%;height:100%;margin:0;border-radius:0;box-shadow:none;display:flex;flex-direction:column;overflow:hidden}
 html.app main.o>*{flex:none}
-html.app #sky{max-height:46vh}
+html.app #sky{max-height:46vh;flex:0 1 auto;min-height:0}
 html.app main.o>.jobs{flex:1 1 0;min-height:0;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#ffffff40 transparent}
 html.app main.o.board>.jobs{flex:0 1 auto;max-height:20vh}
 html.app main.o.board>#bv{flex:1;height:auto;min-height:0}
 html.app #fx{border-radius:0}
 /* The black look. Faces and the planet keep their own colours. */
-:root{--nv:#111214;--nv2:#1f2125;--li:#c3c6ce;--edge:#3a3e47}
+:root{--nv:#0d1736;--nv2:#182650;--li:#c3d0f0;--edge:#32487f}
 *,svg text{font-family:'Segoe UI',system-ui,sans-serif!important}
 html:not(.embed):not(.app) body{background:#e9ebf0 url(doodles.svg)}
 .home{background:#e9ebf0;border-radius:12px;padding:0 8px}
 .o{color:#fff}
 .top .ic,.seg,.act button,#mic,#again,.lk button,.job,#out{background:var(--nv2);border:1px solid var(--edge)}
-.top .ic:hover,.act button:hover,.job:hover{background:#2b2e34}
+.top .ic:hover,.act button:hover,.job:hover{background:#213263}
 .top{padding-left:12px}.top .ic{width:30px;height:30px;margin-left:1px}.seg{margin-right:1px}.seg button{padding:0 8px}.ttl b{font-size:15px}
-.job{margin-bottom:5px}.job[aria-pressed=true]{background:#2b2e34;border-color:#5b606b}
-.act button:first-child,#inf button,#dc #dw{background:#ffb648;border-color:#ffb648;color:#111214}
-#add{background:var(--nv2);border:1px solid #6b7180}#add svg{stroke:#fff}
+.job{margin-bottom:5px}.job[aria-pressed=true]{background:#213263;border-color:#5b606b}
+.act button:first-child,#inf button,#dc #dw{background:#ffb648;border-color:#ffb648;color:#0d1736}
+#add{background:var(--nv2);border:1px solid #6d86c4}#add svg{stroke:#fff}
 .dk rect{fill:var(--nv2);stroke:var(--edge)}
 .fan,#dc,#in{background:var(--nv2);color:#fff;border:1px solid var(--edge)}
-.fan button{color:#fff}.fan button:hover{background:#2b2e34}
-#dc p,#bx small{color:var(--li)}#dc i{background:var(--nv2)}#dc button{background:#2b2e34;border:1px solid var(--edge);color:#fff}
-#dc #bx button{color:#111214}#dc #bx small{color:#3a3e47}
-#loud[aria-pressed=true]{background:#ffb648;border-color:#ffb648;color:#111214}
+.fan button{color:#fff}.fan button:hover{background:#213263}
+#dc p,#bx small{color:var(--li)}#dc i{background:var(--nv2)}#dc button{background:#213263;border:1px solid var(--edge);color:#fff}
+#dc #bx button{color:#0d1736}#dc #bx small{color:#32487f}
+#loud[aria-pressed=true]{background:#ffb648;border-color:#ffb648;color:#0d1736}
 .ttl{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;align-items:flex-start}
 .ttl b{flex:none;max-width:100%}
 #mark{height:30px;width:auto}
@@ -86,5 +86,5 @@ main.o.picking{width:min(960px,calc(100% - 20px));margin-left:auto;margin-right:
 #tries p,#tries iframe{height:300px;margin:0;border:0;border-radius:10px;width:100%}
 #tries p{overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;line-height:1.4}
 #tries iframe{background:#fff}
-#tries button{height:40px;border-radius:20px;background:#ffb648;color:#111214}
+#tries button{height:40px;border-radius:20px;background:#ffb648;color:#0d1736}
 html.app main.o>#tries{flex:1 1 auto;min-height:0;max-height:none}
