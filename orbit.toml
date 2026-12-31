@@ -57,4 +57,5 @@ streams_per_address = 8
 # Used instead of the numbers above when Orbit runs on its own Sprite.
 [hosted]
 copies_overall = 12
-spare_copies = 2
+# None wait here: an Orbit that falls asleep cannot delete the ones it kept.
+spare_copies = 0

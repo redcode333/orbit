@@ -41,7 +41,7 @@ class Hosted(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     copies_overall: int = Field(default=12, ge=1)
-    spare_copies: int = Field(default=2, ge=0)
+    spare_copies: int = Field(default=0, ge=0)
 
 
 class Limits(BaseModel):
