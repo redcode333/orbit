@@ -17,6 +17,7 @@ from orbit.runner import HelperRun, clean, run_task
 from orbit.slots import FairSlots
 from orbit.states import FINISHED_TASKS, JobState, TaskState
 from orbit.store import Receipt, Store
+from orbit.why import why_failed
 
 log = logging.getLogger("orbit")
 
@@ -204,7 +205,8 @@ class Engine:
                 case Next.DONE:
                     self._store.move_job(job_id, JobState.DONE, decision.summary)
                 case Next.FAILED:
-                    self._store.move_job(job_id, JobState.FAILED, why=decision.summary)
+                    why = why_failed(self.job(job_id), decision.summary)
+                    self._store.move_job(job_id, JobState.FAILED, why=why)
             self._learn(job_id)
         except Exception as error:
             log.exception("job %s failed", job_id)

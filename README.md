@@ -32,7 +32,9 @@ the swarm.
   in the data folder under `jobs/`.
 - **A shared brain.** A helper's finding is visible to the others at once. Lessons must name the
   exact case. A passing program is kept in memory with its contract and cases, found again, improved
-  and tested again.
+  and tested again. A program with a rate or price written into it is not saved: the number has
+  to be passed in. The check is strict, so a harmless constant such as 365 also stops a save.
+- **Why a job failed** leads with what stopped it, then what else went wrong.
 - A daily limit on model spend, $2 at list price unless you change it.
 - `orbit serve`, `ask`, `settings` and `connectors`, and an HTTP API.
 

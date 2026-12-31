@@ -249,8 +249,8 @@ class Swarm:
     async def decide(self, job: JobView) -> Decision:
         judged = _judged(job)
         if judged is None:
-            why = next((t.why for t in job.tasks if t.why), "nothing was built")
-            return Decision(next=Next.FAILED, summary=why)
+            # The engine says why, from the parts of the job that are not shown here.
+            return Decision(next=Next.FAILED, summary="")
         best = judged.ranked[0]
         contract = Contract.model_validate_json(_latest(job, Role.JUDGE)[0].brief.contract)
         passed = best.passed == best.total and best.total > 0
@@ -261,12 +261,14 @@ class Swarm:
         if self.keep:
             said.append(f"The best programs are in {self._save(job.id, contract, judged)}")
         said += [f"I chose: {contract.rules[n - 1]}" for n in contract.chosen]
+        # A passing answer is read with these first. A failed one leads with what failed.
+        first = 0 if passed else len(said)
         searched = [t for t in job.tasks if t.helper == Role.SCOUT]
         found = [Facts.model_validate_json(f.text).facts for f in _results(job, Role.SCOUT)]
         if searched and not found:
             # First, so that nobody takes a number from memory for one that was looked up.
             said.insert(
-                0,
+                first,
                 "I could not search the web, so any rate, price or law used here comes from the "
                 "model's memory and is not checked.",
             )
@@ -275,7 +277,7 @@ class Swarm:
             *built_in(contract.rules, job.request, *found),
         ]:
             said.insert(
-                0,
+                first,
                 f"Not checked: {', '.join(unsure)} is not in your request or on any page I read, "
                 "so it may be wrong.",
             )

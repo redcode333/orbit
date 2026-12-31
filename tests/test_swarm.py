@@ -539,3 +539,32 @@ async def test_a_default_that_survives_is_named_in_the_answer(world: World) -> N
     world.script.search = (Page(title="x", url="https://example.org", content="nothing"),)
     job = await world.finish("split 90 between 4")
     assert "Not checked: 20 is not in your request" in (job.summary or "")
+
+
+async def test_a_passing_program_with_a_rate_in_it_is_not_saved_and_the_job_says_so(
+    world: World,
+) -> None:
+    world.script.plan = plan(builders=1)
+    world.script.programs = [GOOD.replace("total / people", "total * 1.2 / people")]
+    world.script.cases = []
+    world.script.plan = plan(builders=1, examples=[case(10, 2, 6)])
+    job = await world.finish()
+    assert job.state == JobState.DONE, job.why
+    await until(lambda: bool(world.told("not_kept")))
+    assert "1.2" in world.told("not_kept")[0]["why"]
+    assert await world.memory.every(Kind.TOOLS) == []
+
+
+async def test_the_reason_a_job_failed_is_what_stopped_it_not_the_search(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(*args: object) -> None:
+        raise RuntimeError("the copy is not proven sealed")
+
+    world.script.plan = plan(needs_web=True, builders=1)
+    monkeypatch.setattr(world.lab, "copy", refuse)
+    job = await world.finish()
+    assert job.state == JobState.FAILED
+    first, *rest = (job.why or "").splitlines()
+    assert first.startswith("Builder 1 failed: ") and "not proven sealed" in first
+    assert any("search" in line and "quota" in line for line in rest)
