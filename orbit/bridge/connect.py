@@ -12,6 +12,7 @@ from pathlib import Path
 
 import httpx
 
+from orbit.bridge.forwarder import name
 from orbit.lab.connect import read_setting
 from orbit.lab.fly import FlyClient, FlyError
 
@@ -28,12 +29,10 @@ class BridgeError(Exception):
 
 
 async def listed(http: httpx.AsyncClient, base: str) -> dict[str, str]:
-    """Each connected provider and the address its calls go to."""
+    """Each connector, by the name it is known by, and the address its calls go to."""
     response = await http.get(f"{base}/list", timeout=30)
     response.raise_for_status()
-    return {
-        c["provider"]: f"{base}/{c['provider']}/{c['id']}" for c in response.json()["connections"]
-    }
+    return {name(c): f"{base}/{c['provider']}/{c['id']}" for c in response.json()["connections"]}
 
 
 async def on_a_sprite(http: httpx.AsyncClient) -> bool:

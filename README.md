@@ -20,9 +20,11 @@ the swarm.
   request and the result is shown in plain words. A request without numbers gets no answer.
   A number that is in neither your request nor a page the Scout read is looked up, and if it is
   still not found the answer says it is not checked. A page can be out of date, so check rates.
-- **Web search** uses [Tavily](https://docs.tavily.com/documentation/keyless) without a key or an
-  account. The Scout's question is sent to Tavily; it takes no Sprite. Keyless use is rate-limited
-  by IP address; when refused, Orbit goes on without looking anything up and says so.
+- **Web search** uses [Tavily](https://docs.tavily.com). With a Fly connector named `orbit-tavily`
+  it goes through that, and the key stays with Fly. Without one, or if its key is refused, it uses
+  [keyless access](https://docs.tavily.com/documentation/keyless), which is rate-limited by IP
+  address. The Scout's question is sent to Tavily; it takes no Sprite. When a search is refused,
+  Orbit goes on without looking anything up and says so.
 - **Tests as data.** The Breaker returns cases: input, expected answer and rule number. Plain code
   runs them. Orbit drops a failing case that no rule supports. Real faults go back to the Builders
   with the exact case, for up to 3 rounds.
@@ -71,7 +73,7 @@ Pinecone cannot be reached, jobs still run and the screen says memory is off.
 The model company and Pinecone are Fly connectors, so their keys stay with Fly. They answer only from inside a
 Sprite. On a Sprite, Orbit calls them directly. Anywhere else it uses one Sprite named `orbit-dev`,
 which runs `orbit/bridge/forwarder.py`: it listens on that Sprite's localhost only and passes on
-only the model and Pinecone connectors. Orbit reaches it with `fly sprites proxy`. The Sprite must
+only the model, Pinecone and `orbit-tavily` connectors. Orbit reaches it with `fly sprites proxy`. The Sprite must
 keep its private address, and Orbit refuses to start the bridge if it has a public one.
 
 Set it up once. The connectors' access policy must admit the name `orbit-dev`.
@@ -83,8 +85,12 @@ Set it up once. The connectors' access policy must admit the name `orbit-dev`.
 Put the second token in `.env` in the data folder as `ORBIT_DEV_TOKEN=...`, and the lab's token (below) as
 `SPRITES_TOKEN=...`.
 
-While Orbit runs, other programs on the same computer can use the local proxy port, and so the two
+While Orbit runs, other programs on the same computer can use the local proxy port, and so those
 connectors.
+
+For search, add a Custom API connector named `orbit-tavily` for `https://api.tavily.com`, with your
+Tavily key sent as a `Bearer` header. Give it the same access policy as the others, not every
+Sprite.
 
 ## The brain
 

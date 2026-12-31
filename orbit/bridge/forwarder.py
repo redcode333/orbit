@@ -1,4 +1,4 @@
-"""Runs inside orbit-dev. Passes model and Pinecone calls to Fly's gateway, and nothing else.
+"""Runs inside orbit-dev. Passes model, search and Pinecone calls to Fly's gateway, no others.
 
 It listens on localhost, so the only way in is the Sprites port proxy, which needs a token.
 Standard library only, because it runs on the Sprite's own Python.
@@ -14,6 +14,9 @@ from urllib.parse import unquote
 
 GATEWAY = "http://sprite.internal/v1/gateway"
 ALLOWED = ("gemini", "anthropic", "openrouter", "openai", "pinecone")
+# The one custom connector let through, by its name and the only host it may point at.
+SEARCH = "orbit-tavily"
+SEARCH_HOST = "https://api.tavily.com"
 # Everything else, an Authorization header included, is dropped.
 PASSED = (
     "content-type",
@@ -29,7 +32,18 @@ MOST = 25_000_000
 def connections(gateway: str) -> list[dict[str, Any]]:
     with urllib.request.urlopen(f"{gateway}/list", timeout=20) as answer:
         found = json.load(answer)["connections"]
-    return [c for c in found if c["provider"] in ALLOWED]
+    return [c for c in found if c["provider"] in ALLOWED or name(c) == SEARCH]
+
+
+def name(connection: dict[str, Any]) -> str:
+    """What a connection is known by: its provider, or for the search connector its own name."""
+    if (
+        connection["provider"] == "custom_api"
+        and connection.get("provider_account_name") == SEARCH
+        and str(connection.get("base_api_url", "")).rstrip("/") == SEARCH_HOST
+    ):
+        return SEARCH
+    return str(connection["provider"])
 
 
 class Forwarder(BaseHTTPRequestHandler):
@@ -88,8 +102,6 @@ class Forwarder(BaseHTTPRequestHandler):
             return False
         if self.extra and f"{parts[1]}/{parts[2]}" == self.extra:
             return True
-        if parts[1] not in ALLOWED:
-            return False
         ids = {(c["provider"], c["id"]) for c in connections(self.gateway)}
         return (parts[1], parts[2]) in ids
 

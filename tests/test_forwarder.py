@@ -8,6 +8,7 @@ from typing import ClassVar
 import httpx
 import pytest
 
+from orbit.bridge.connect import listed
 from orbit.bridge.forwarder import serve
 
 LIST = {
@@ -15,6 +16,24 @@ LIST = {
         {"provider": "gemini", "id": "g1"},
         {"provider": "pinecone", "id": "p1"},
         {"provider": "box", "id": "b1"},
+        {
+            "provider": "custom_api",
+            "id": "t1",
+            "provider_account_name": "orbit-tavily",
+            "base_api_url": "https://api.tavily.com",
+        },
+        {
+            "provider": "custom_api",
+            "id": "c9",
+            "provider_account_name": "something-else",
+            "base_api_url": "https://api.tavily.com",
+        },
+        {
+            "provider": "custom_api",
+            "id": "c8",
+            "provider_account_name": "orbit-tavily",
+            "base_api_url": "https://elsewhere.example",
+        },
     ]
 }
 
@@ -90,6 +109,8 @@ async def test_only_gemini_and_pinecone_are_passed_on(forwarder: str) -> None:
         "/gemini/g1/../../box/b1/x",
         "/gemini/g1/%2e%2e/%2e%2e/box/b1/x",
         "/gemini",
+        "/custom_api/c9/search",
+        "/custom_api/c8/search",
         "/",
     ],
 )
@@ -104,7 +125,20 @@ async def test_everything_else_is_refused(forwarder: str, path: str) -> None:
 
 async def test_the_list_shows_only_what_is_passed_on(forwarder: str) -> None:
     listed = (await call("GET", f"{forwarder}/list")).json()
-    assert [c["provider"] for c in listed["connections"]] == ["gemini", "pinecone"]
+    assert [c["id"] for c in listed["connections"]] == ["g1", "p1", "t1"]
+
+
+async def test_the_search_connector_is_passed_on(forwarder: str) -> None:
+    done = await call("POST", f"{forwarder}/custom_api/t1/search", content=b"{}")
+    assert done.status_code == 200
+    assert Gateway.seen[-1][1] == "/v1/gateway/custom_api/t1/search"
+
+
+async def test_the_search_connector_is_found_by_its_name(forwarder: str) -> None:
+    async with httpx.AsyncClient() as http:
+        found = await listed(http, forwarder)
+    assert found["orbit-tavily"] == f"{forwarder}/custom_api/t1"
+    assert "custom_api" not in found
 
 
 async def test_one_named_connection_can_be_let_through_and_no_other() -> None:

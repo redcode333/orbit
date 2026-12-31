@@ -1,4 +1,4 @@
-"""The web search: Tavily without a key."""
+"""The web search: Tavily through its connector, or without a key."""
 
 import json
 
@@ -67,3 +67,40 @@ async def test_a_long_wait_is_not_waited_for() -> None:
     with pytest.raises(SearchError, match="429"):
         await search.find("anything")
     assert len(seen) == 1
+
+
+async def test_with_a_connector_the_search_goes_through_it_and_sends_no_key() -> None:
+    seen: list[httpx.Request] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"results": []})
+
+    http = httpx.AsyncClient(transport=httpx.MockTransport(answer))
+    await Tavily(http, connector="http://gateway.example/custom_api/c1").find("UK VAT rate")
+    (sent,) = seen
+    assert str(sent.url) == "http://gateway.example/custom_api/c1/search"
+    assert "x-tavily-access-mode" not in sent.headers
+    assert "authorization" not in sent.headers
+
+
+async def test_a_connector_whose_key_is_refused_gives_way_to_keyless_and_says_so(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    seen: list[httpx.Request] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if request.url.host == "gateway.example":
+            return httpx.Response(401, json={"detail": {"error": "invalid API key"}})
+        return httpx.Response(200, json={"results": []})
+
+    http = httpx.AsyncClient(transport=httpx.MockTransport(answer))
+    search = Tavily(http, connector="http://gateway.example/custom_api/c1")
+    await search.find("UK VAT rate")
+    await search.find("bank rate")
+    # The refused connector is asked once, not before every search.
+    hosts = [request.url.host for request in seen]
+    assert hosts == ["gateway.example", "api.tavily.com", "api.tavily.com"]
+    assert seen[1].headers["x-tavily-access-mode"] == "keyless"
+    assert "401" in caplog.text and "keyless" in caplog.text

@@ -1,9 +1,10 @@
-"""Searching the web with Tavily, without a key or an account.
+"""Searching the web with Tavily: through a connector that holds the key, or without one.
 
 https://docs.tavily.com/documentation/keyless
 """
 
 import asyncio
+import logging
 from collections.abc import Awaitable, Callable
 from typing import Any, Protocol
 
@@ -18,6 +19,9 @@ LONGEST = 400
 KEPT = 800
 # The longest Retry-After worth waiting for.
 PATIENCE = 30
+KEYLESS = {"X-Tavily-Access-Mode": "keyless"}
+
+log = logging.getLogger("orbit")
 
 
 class SearchError(Exception):
@@ -39,15 +43,23 @@ class Tavily:
         self,
         http: httpx.AsyncClient,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        connector: str = "",
     ) -> None:
         self._http = http
         self._sleep = sleep
+        # The connector adds the key on its way out, so none is ever held here.
+        self._address = f"{connector}/search" if connector else ADDRESS
+        self._headers = {} if connector else KEYLESS
 
     async def find(self, query: str) -> tuple[Page, ...]:
         if looks_secret(query):
             raise SearchError("the question looks like it holds a key, so it was not sent")
         try:
             response = await self._post(query)
+            if response.status_code == 401 and self._address != ADDRESS:
+                log.warning("the search connector's key was refused (401), so searching keyless")
+                self._address, self._headers = ADDRESS, KEYLESS
+                response = await self._post(query)
             wait = response.headers.get("Retry-After", "")
             if response.status_code == 429 and wait.isdigit() and int(wait) <= PATIENCE:
                 await self._sleep(int(wait))
@@ -65,8 +77,8 @@ class Tavily:
 
     async def _post(self, query: str) -> httpx.Response:
         return await self._http.post(
-            ADDRESS,
-            headers={"X-Tavily-Access-Mode": "keyless"},
+            self._address,
+            headers=self._headers,
             json={"query": query[:LONGEST], "max_results": 5, "search_depth": "basic"},
             timeout=30,
         )

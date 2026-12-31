@@ -17,6 +17,7 @@ from orbit.board import Board
 from orbit.brain.brain import Brain
 from orbit.brain.companies import COMPANIES, choose
 from orbit.bridge.connect import gateway, listed
+from orbit.bridge.forwarder import SEARCH
 from orbit.config import Limits, load_limits
 from orbit.engine import Engine
 from orbit.helpers.breaker import Breaker
@@ -96,6 +97,8 @@ async def running(
             raise StartError(str(error)) from None
         say(f"brain: {company}")
         brain = Brain(COMPANIES[company][1](address, http), limits)
+        how = f"through the {SEARCH} connector" if SEARCH in found else "keyless"
+        say(f"search: Tavily, {how}")
         memory = Memory(await _backend(found, http, local_memory, say), owner)
         lab = fly_lab(env, limits, owner)
         say("lab: checking the golden Sprite and forking spares")
@@ -106,7 +109,7 @@ async def running(
                 database,
                 Swarm(brain, memory, keep=data / "jobs"),
                 {
-                    Role.SCOUT: Scout(Tavily(http)),
+                    Role.SCOUT: Scout(Tavily(http, connector=found.get(SEARCH, ""))),
                     Role.BUILDER: Builder(brain, board),
                     Role.BREAKER: Breaker(brain, board),
                     Role.JUDGE: Judge(brain, board),
