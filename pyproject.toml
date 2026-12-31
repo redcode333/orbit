@@ -12,7 +12,13 @@ dependencies = [
 ]
 
 [dependency-groups]
+# The Windows app. The live site never installs these.
+desktop = [
+    "keyring>=25",
+    "PySide6>=6.8",
+]
 dev = [
+    { include-group = "desktop" },
     "defusedxml>=0.7.1",
     "httpx>=0.27",
     "openpyxl>=3.1.5",
@@ -54,6 +60,6 @@ typeCheckingMode = "strict"
 # Orbit runs on Linux, as does everything it puts on a Sprite.
 pythonPlatform = "Linux"
 extraPaths = ["orbit/lab/guest"]
-include = ["orbit", "tests", "scripts"]
+include = ["orbit", "tests", "scripts", "desktop"]
 venvPath = "."
 venv = ".venv"

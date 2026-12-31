@@ -1,0 +1,76 @@
+"""The Windows app's rules: what the two keys mean, what is cut out, and where the key may go."""
+
+import pytest
+
+from desktop.client import Refused, safe
+from desktop.gesture import Circle, Gesture, Tap
+
+AT = (100, 100)
+UP = (False, False, False)
+BOTH = (True, True, False)
+
+
+def play(*steps: tuple[tuple[bool, bool, bool], tuple[int, int], float]) -> list[object]:
+    gesture = Gesture()
+    found = [gesture.step(*keys, mouse, when) for keys, mouse, when in steps]
+    return [event for event in found if event is not None]
+
+
+def test_a_quick_tap_of_both_keys_talks() -> None:
+    assert play((BOTH, AT, 0.0), (BOTH, AT, 0.2), (UP, AT, 0.3)) == [Tap()]
+    # One key let go a little before the other is still one tap.
+    one = (True, False, False)
+    assert play((one, AT, 0.0), (BOTH, AT, 0.05), (one, AT, 0.2), (UP, AT, 0.3)) == [Tap()]
+
+
+def test_holding_too_long_is_not_a_tap() -> None:
+    assert play((BOTH, AT, 0.0), (BOTH, AT, 0.6), (UP, AT, 0.7)) == []
+
+
+@pytest.mark.parametrize("ctrl_first", [True, False])
+def test_any_other_key_cancels_so_shortcuts_still_work(ctrl_first: bool) -> None:
+    first = (ctrl_first, not ctrl_first, False)
+    with_key = (True, True, True)
+    # Ctrl + Shift + T: nothing happens, even while the two are still held afterwards.
+    steps = (first, BOTH, with_key, BOTH, UP)
+    assert play(*((keys, AT, i * 0.05) for i, keys in enumerate(steps))) == []
+    # A key pressed before the second of the two also cancels.
+    early = (first, (ctrl_first, not ctrl_first, True), BOTH, UP)
+    assert play(*((keys, AT, i * 0.05) for i, keys in enumerate(early))) == []
+
+
+def test_holding_and_moving_draws_a_circle() -> None:
+    line = [(100, 100), (200, 100), (200, 200), (100, 200)]
+    steps = [(BOTH, point, i * 0.3) for i, point in enumerate(line)]
+    assert play(*steps, (UP, line[-1], 2.0)) == [Circle(tuple(line))]
+
+
+def test_a_key_while_drawing_throws_the_line_away() -> None:
+    steps = ((BOTH, AT, 0.0), (BOTH, (300, 300), 0.1), ((True, True, True), (300, 300), 0.2))
+    assert play(*steps, (UP, AT, 0.3)) == []
+
+
+def test_a_tiny_line_is_not_a_circle() -> None:
+    assert play((BOTH, AT, 0.0), (BOTH, (130, 101), 0.1), (UP, AT, 0.2)) == []
+
+
+def test_the_key_only_travels_safely() -> None:
+    assert safe("https://orbit.example/ ") == "https://orbit.example"
+    assert safe("http://127.0.0.1:8377") == "http://127.0.0.1:8377"
+    for bad in ("http://orbit.example", "orbit.example", "file:///c:/x"):
+        with pytest.raises(Refused):
+            safe(bad)
+
+
+def test_only_what_is_inside_the_line_is_kept() -> None:
+    from PySide6.QtGui import QColor, QImage
+
+    from desktop.picture import circled, png
+    from orbit.look import PNG
+
+    shot = QImage(100, 100, QImage.Format.Format_RGB32)
+    shot.fill(QColor("red"))
+    cut = circled(shot, [(0.0, 0.0), (99.0, 0.0), (0.0, 99.0)])
+    assert cut.pixelColor(10, 10) == QColor("red")
+    assert cut.pixelColor(90, 90) == QColor("white")
+    assert png(cut).startswith(PNG)

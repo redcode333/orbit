@@ -6,6 +6,7 @@ each kind, no settings, no approvals, and a few jobs a day.
 """
 
 import asyncio
+import base64
 import hashlib
 import hmac
 import json
@@ -27,10 +28,13 @@ from pydantic import BaseModel, Field
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from orbit.api import NewAnswer, NewSettings, change_settings
-from orbit.brain.brain import Brain
+from orbit.brain.brain import Brain, BrainError
+from orbit.brain.provider import ProviderError
 from orbit.brain.settings import Who
 from orbit.config import Limits
 from orbit.engine import Engine
+from orbit.look import MOST_PICTURE, PNG, look
+from orbit.look import PREFIX as LOOKS
 from orbit.memory.memory import Memory
 from orbit.memory.record import Kind, MemoryDown
 from orbit.models import Event
@@ -155,7 +159,8 @@ class Guard:
             body += message.get("body", b"")
             more = message.get("more_body", False)
             # A recording is larger than anything typed.
-            if len(body) > (MOST_AUDIO if path == "/api/listen" else self.limits.body_bytes):
+            larger = {"/api/listen": MOST_AUDIO, "/api/look": MOST_PICTURE * 4 // 3 + 8000}
+            if len(body) > larger.get(path, self.limits.body_bytes):
                 await JSONResponse({"detail": "That is too long."}, 413)(scope, receive, safely)
                 return
         sent = False
@@ -204,6 +209,11 @@ class Sessions:
 
 
 MOST_SHOWN = 30
+
+
+class Look(BaseModel):
+    picture: str
+    question: str = ""
 
 
 class Spoken(BaseModel):
@@ -400,6 +410,8 @@ def add_site(
                     return
                 if event is None:
                     yield ": still here\n\n"
+                elif event.job_id.startswith(LOOKS):
+                    continue
                 elif engine.whose(event.job_id) == who.visitor and (
                     said := news(shown(event.job_id, who))
                 ):
@@ -530,6 +542,26 @@ def add_site(
             log.warning("speaking failed: %s", error)
             raise HTTPException(502, "I could not read that aloud.") from None
         return Response(audio, media_type="audio/mpeg", headers={"Cache-Control": "no-store"})
+
+    # A circled piece of the owner's screen, sent from the Windows app after a press of Ask.
+
+    @api.post("/look")
+    async def screen(new: Look, who: Annotated[Caller, Depends(owner_only)]) -> dict[str, str]:
+        if brain is None:
+            raise HTTPException(404, "There is no team here.")
+        try:
+            picture = base64.b64decode(new.picture, validate=True)
+        except ValueError:
+            picture = b""
+        if not picture.startswith(PNG) or len(picture) > MOST_PICTURE:
+            raise HTTPException(400, "That was not a picture I can read.")
+        try:
+            return {"answer": await look(brain, secrets.token_hex(8), picture, new.question)}
+        except (BrainError, ProviderError) as error:
+            log.warning("looking failed: %s", error)
+            raise HTTPException(
+                502, "I could not look at it. The free AI limit may be used up."
+            ) from None
 
     # The recorded run. It asks no AI: it only reads the file.
 

@@ -60,10 +60,31 @@ page and the panel.
 - **A passing result is only as good as the contract.** Tests are written from it. A lighter model
   can write a rule narrower than you meant, so read the rules Orbit says it chose.
 - The Claude, OpenAI and OpenRouter adapters are **not tested live yet**.
-- Voice, the Ctrl + Shift shortcut, circling things on screen, Box, GitHub and pull requests,
-  database moves and the Windows app are not built. Where the site shows them, it calls them concepts.
+- GitHub pull requests and database moves are not built. Where the site shows them, it calls them
+  concepts.
 - You cannot type to the team while a job is running. You can answer its questions and stop it.
 - A free Gemini key can run out in the middle of a job. The quota resets at midnight Pacific time.
+
+## The Windows app
+
+A small planet sits at the top of your screen. Click it for the panel. It is for the owner: it
+signs in to your own Orbit with your owner key.
+
+1. Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and
+   [Git](https://git-scm.com/download/win).
+2. `git clone https://github.com/redcode333/orbit` and `cd orbit`
+3. Start it: `uv run --managed-python --python 3.12 python -m desktop`
+   The first start downloads what it needs, which takes a few minutes.
+4. Paste your owner key when asked. Windows Credential Manager keeps it. If your Orbit is on a
+   Sprite, `uv run python scripts/deploy.py key` copies the key to the clipboard.
+
+- **Talk:** tap Ctrl + Shift (both, released quickly). Tap again to stop. The words appear in the
+  panel's box to fix; press Go.
+- **Shortcuts still work:** any other key pressed with Ctrl + Shift is left alone. If your computer
+  switches keyboard language on Ctrl + Shift, a tap will do both.
+- The buttons beside the planet minimise it or close Orbit.
+
+For an Orbit somewhere else, add `--address https://...`.
 
 ## Run it
 
