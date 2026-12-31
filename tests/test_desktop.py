@@ -110,3 +110,14 @@ def test_the_wordmark_is_drawn_shapes_not_typed_text() -> None:
     logo = (static / "logo.svg").read_text(encoding="utf-8")
     assert "<text" not in logo
     assert logo.count('fill="#ffffff"') == 4  # r, b, i, t
+
+
+@pytest.mark.parametrize(
+    "pasted",
+    ["A1b2" * 30, "https://" + "A1b2" * 30, "https://Ab3_" + "x" * 40, "https://a.b/c", ""],
+)
+def test_a_key_in_the_address_box_is_refused_before_it_is_looked_up(pasted: str) -> None:
+    from desktop.client import Refused, safe
+
+    with pytest.raises(Refused, match="second box"):
+        safe(pasted)

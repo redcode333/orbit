@@ -2,6 +2,7 @@
 an address, and is kept in Windows Credential Manager."""
 
 import base64
+import re
 from urllib.parse import urlsplit
 
 import httpx
@@ -11,6 +12,11 @@ ADDRESS = "https://orbit-live-caes3.sprites.app"
 SERVICE = "Orbit"
 NAME = "owner key"
 PAGE = {"X-Orbit": "1"}
+# A name with a dot in it, or a number address: each part of a name is at most 63 long.
+HOST = re.compile(r"(?i)([a-z0-9-]{1,63}\.)+[a-z0-9-]{1,63}")
+NOT_AN_ADDRESS = (
+    f"That is not Orbit's address. It is {ADDRESS} and your key goes in the second box."
+)
 
 
 class Refused(Exception):
@@ -20,10 +26,16 @@ class Refused(Exception):
 def safe(address: str) -> str:
     """The key is only ever sent over HTTPS, or to this computer."""
     address = address.strip().rstrip("/")
-    parts = urlsplit(address)
+    try:
+        parts = urlsplit(address)
+        _ = parts.port  # raises if it is not a number
+    except ValueError:
+        raise Refused(NOT_AN_ADDRESS) from None
     local = parts.hostname in ("127.0.0.1", "localhost")
-    if not parts.hostname or parts.scheme not in ("https", "http"):
-        raise Refused("That is not a web address.")
+    # Anything else, a pasted key included, is refused before it is looked up anywhere.
+    named = local or HOST.fullmatch(parts.hostname or "")
+    if not named or parts.scheme not in ("https", "http") or parts.path or parts.query:
+        raise Refused(NOT_AN_ADDRESS)
     if parts.scheme == "http" and not local:
         raise Refused("The address has to start with https://")
     return address
