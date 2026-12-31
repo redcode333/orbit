@@ -67,3 +67,9 @@ html:not(.embed):not(.app) body{background:#e9ebf0 url(doodles.svg)}
 #mark{height:30px;width:auto}
 html.app .ttl b{font-size:11px!important;line-height:1.2;color:var(--li)}
 html.app #mark{height:28px}
+/* Round corners all over; flat at the top while the window touches the top of the screen. */
+html.app,html.app body{background:transparent}
+html.app main.o{background:var(--nv);border-radius:22px}
+html.app #fx{border-radius:22px 22px 0 0}
+html.app.docked main.o{border-radius:0 0 22px 22px}
+html.app.docked #fx{border-radius:0}

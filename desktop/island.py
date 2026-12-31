@@ -1,13 +1,13 @@
-"""The planet at the top of the screen and the panel that drops down out of it.
+"""The bar at the top of the screen and the panel that drops down out of it.
 
 The panel is put in its full size at once and uncovered from the pill outwards, so what is in it
 never reflows while it moves. It has no frame of its own: it is moved by the empty part of its
 header and resized by its very edge.
 """
 
-import ctypes
-import sys
+import math
 import time
+from collections.abc import Callable
 
 from PySide6.QtCore import (
     QAbstractAnimation,
@@ -39,13 +39,17 @@ from PySide6.QtWidgets import QMenu, QVBoxLayout, QWidget
 from desktop.art import icon, planet
 
 BLACK = QColor("#111214")
-# The closed planet's window, square.
-SIZE = 64
+# The closed bar, and how near the top of the screen it is pulled flush.
+WIDTH, HEIGHT = 224, 34
+SNAP = 24
+SUN = "#ffb648"
+# How tall each sound bar stands when nothing is being said.
+QUIET = (4, 8, 12, 8, 4)
 OPEN_MS, FOLD_MS = 420, 260
 # How near the edge of the panel the mouse must be to resize it, and how tall its header is.
 EDGE = 6
 HEADER = 48
-CORNER = 18.0
+CORNER = 22.0
 SMALLEST = (340, 480)
 
 
@@ -63,8 +67,25 @@ def on_screen(box: QRect) -> QRect:
     return QRect(x, y, width, height)
 
 
+def bar_shape(width: float, height: float, docked: bool) -> QPainterPath:
+    """Stuck to the top edge it is flat above and round below; away from it, round all over."""
+    round_ = height / 2
+    path = QPainterPath()
+    path.setFillRule(Qt.FillRule.WindingFill)
+    path.addRoundedRect(QRectF(0, 0, width, height), round_, round_)
+    if docked:
+        path.addRect(QRectF(0, 0, width, round_))
+    return path.simplified()
+
+
+def docked(top: int, at: QPoint) -> bool:
+    screen = QGuiApplication.screenAt(at) or QGuiApplication.primaryScreen()
+    return top <= screen.availableGeometry().top() + SNAP
+
+
 class Pill(QWidget):
-    """Closed, Orbit is only its planet. Click to open, drag to move, right-click for the rest."""
+    """Closed, Orbit is a small black bar: its planet, and sound bars that move while it listens.
+    Click to open, drag to move, right-click for the rest."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -74,30 +95,47 @@ class Pill(QWidget):
         self.setWindowTitle("Orbit")
         self.setWindowIcon(icon())
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFixedSize(SIZE, SIZE)
+        self.setFixedSize(WIDTH, HEIGHT)
         self.clicked = lambda: None
+        self.listening = False
         self._pressed: QPoint | None = None
         self.menu = QMenu(self)
         self.menu.addAction("Minimise", self.showMinimized)
         self.menu.addAction("Close Orbit", QGuiApplication.quit)
         screen = QGuiApplication.primaryScreen().availableGeometry()
         saved = settings().value("pill")
-        middle = QPoint(screen.center().x(), screen.top() + 4)
+        middle = QPoint(screen.center().x(), screen.top())
         self.rest_at(saved if isinstance(saved, QPoint) else middle)
         self._moon = QTimer(self)
         self._moon.timeout.connect(self.update)
         self._moon.start(40)
 
     def rest_at(self, middle: QPoint) -> None:
-        box = on_screen(QRect(middle.x() - SIZE // 2, middle.y(), SIZE, SIZE))
+        box = on_screen(QRect(middle.x() - WIDTH // 2, middle.y(), WIDTH, HEIGHT))
+        if docked(box.y(), box.center()):
+            screen = QGuiApplication.screenAt(box.center()) or QGuiApplication.primaryScreen()
+            box.moveTop(screen.availableGeometry().top())
         self.move(box.topLeft())
-        self.middle = QPoint(box.x() + SIZE // 2, box.y())
+        self.middle = QPoint(box.x() + WIDTH // 2, box.y())
         settings().setValue("pill", self.middle)
+
+    def bars(self) -> list[float]:
+        if not self.listening:
+            return [float(tall) for tall in QUIET]
+        now = time.monotonic() * 9
+        return [6 + 14 * abs(math.sin(now + place * 1.3)) for place in range(len(QUIET))]
 
     def paintEvent(self, event: QPaintEvent) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        planet(painter, QRectF(0, 0, SIZE, SIZE), time.monotonic() * 1.1)
+        painter.setPen(Qt.PenStyle.NoPen)
+        up = docked(self.y(), self.geometry().center())
+        painter.fillPath(bar_shape(WIDTH, HEIGHT, up), BLACK)
+        planet(painter, QRectF(10, 2, 30, 30), time.monotonic() * 1.1)
+        painter.setBrush(QColor(SUN))
+        for place, tall in enumerate(self.bars()):
+            at = QRectF(WIDTH - 44 + place * 6, (HEIGHT - tall) / 2, 3, tall)
+            painter.drawRoundedRect(at, 1.5, 1.5)
         painter.end()
 
     def contextMenuEvent(self, event: QContextMenuEvent) -> None:
@@ -122,7 +160,7 @@ class Pill(QWidget):
         self._pressed = None
         if self.cursor().shape() == Qt.CursorShape.ClosedHandCursor:
             self.setCursor(Qt.CursorShape.PointingHandCursor)
-            self.rest_at(QPoint(self.x() + SIZE // 2, self.y()))
+            self.rest_at(QPoint(self.x() + WIDTH // 2, self.y()))
         else:
             self.clicked()
 
@@ -163,8 +201,8 @@ class Frame(QWidget):
         self.setWindowFlags(Qt.WindowType.Window | flags)
         self.setWindowTitle("Orbit")
         self.setWindowIcon(icon())
-        self.setStyleSheet(f"Frame {{ background: {BLACK.name()}; }}")
-        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        # See-through, so that the page's round corners are smooth and show what is behind.
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setMinimumSize(*SMALLEST)
         self.view = view
         # Where the header's buttons begin, as the page last said.
@@ -173,7 +211,6 @@ class Frame(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(view)
-        _soft_corners(self)
         app = QGuiApplication.instance()
         assert app is not None
         app.installEventFilter(self)
@@ -224,15 +261,6 @@ class Frame(QWidget):
         return False
 
 
-def _soft_corners(window: QWidget) -> None:
-    if sys.platform == "win32":
-        # Round corners, and a quiet edge in the panel's own colour. Older Windows ignores both.
-        handle = ctypes.c_void_p(int(window.winId()))
-        for attribute, value in ((33, 2), (34, 0x00473E3A)):
-            wish = ctypes.c_int(value)
-            ctypes.windll.dwmapi.DwmSetWindowAttribute(handle, attribute, ctypes.byref(wish), 4)
-
-
 class Island(QObject):
     """Folded it is the pill; open it is the panel."""
 
@@ -241,6 +269,8 @@ class Island(QObject):
         self.pill = Pill()
         self.frame = Frame(view)
         self.open = False
+        self.docked = True
+        self.dock_changed: Callable[[], None] = lambda: None
         self.shape = QRectF()
         self._pill = QRectF()
         self.run = QVariantAnimation(self)
@@ -263,6 +293,7 @@ class Island(QObject):
         start = self.pill.geometry()
         target = self.frame.place(start)
         self.frame.setGeometry(target)
+        self.dock()
         self._move(start.translated(-target.topLeft()), opening=True)
         self.frame.show()
         self.frame.raise_()
@@ -270,6 +301,13 @@ class Island(QObject):
         self.pill.hide()
         # Putting the panel on screen takes a moment, which would swallow the start of the movement.
         QTimer.singleShot(60, self.run.start)
+
+    def dock(self) -> None:
+        """A panel that touches the top is flat there, like the bar it came from."""
+        now = docked(self.frame.y(), self.frame.geometry().center())
+        if now != self.docked:
+            self.docked = now
+            self.dock_changed()
 
     def fold(self) -> None:
         if not self.open or self.busy():
@@ -305,9 +343,13 @@ class Island(QObject):
             mix(a.width(), b.width()),
             mix(a.height(), b.height()),
         )
-        corner = mix(SIZE / 2, CORNER)
+        corner = mix(HEIGHT / 2, CORNER)
         path = QPainterPath()
+        path.setFillRule(Qt.FillRule.WindingFill)
         path.addRoundedRect(self.shape, corner, corner)
+        if self.docked:
+            path.addRect(QRectF(self.shape.x(), self.shape.y(), self.shape.width(), corner))
+        path = path.simplified()
         self.frame.setMask(QRegion(path.toFillPolygon().toPolygon()))
 
     def _arrived(self) -> None:

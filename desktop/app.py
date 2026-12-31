@@ -161,7 +161,7 @@ class Panel(QWebEngineView):
         self.profile.settings().setAttribute(unasked, False)
         self.orbit_page = Page(self.profile, client.address, self)
         self.setPage(self.orbit_page)
-        self.page().setBackgroundColor(QColor("#111214"))
+        self.page().setBackgroundColor(Qt.GlobalColor.transparent)
         self._ready = False
         self._talk_when_ready = False
         self.loadFinished.connect(self._loaded)
@@ -288,6 +288,8 @@ class Orbit(QObject):
         self.panel = Panel(client, cookies)
         self.island = Island(self.panel)
         self.panel.orbit_page.asked.connect(self.ask_window)
+        self.island.dock_changed = self.dock
+        self.panel.loadFinished.connect(self.loaded)
         self.gesture = gesture.Gesture()
         self.trails: list[Trail] = []
         self.preview: Preview | None = None
@@ -302,6 +304,27 @@ class Orbit(QObject):
         else:
             self.island.fold()
 
+    def loaded(self, ok: bool) -> None:
+        if ok:
+            self.dock()
+
+    def dock(self) -> None:
+        on = "true" if self.island.docked else "false"
+        code = f"document.documentElement.classList.toggle('docked', {on})"
+        self.panel.page().runJavaScript(code)
+
+    def look_and_listen(self) -> None:
+        """The bar's sound waves follow the panel's mic."""
+
+        def found(on: object) -> None:
+            self.island.pill.listening = on is True
+
+        code = "!!document.querySelector('#mic.on')"
+        self.panel.page().runJavaScript(code, 0, found)
+        if self.island.open:
+            self.island.dock()
+            self.header()
+
     def header(self) -> None:
         """Where the header's buttons begin, so that the empty part left of them moves the panel."""
 
@@ -315,10 +338,10 @@ class Orbit(QObject):
     def tick(self) -> None:
         ctrl, shift, other = held()
         at = QCursor.pos()
-        if self.island.open and self.gesture.state == "idle":
+        if self.gesture.state == "idle":
             self._ticks += 1
-            if self._ticks % 30 == 0:
-                self.header()
+            if self._ticks % 15 == 0:
+                self.look_and_listen()
         found = self.gesture.step(ctrl, shift, other, (at.x(), at.y()), time.monotonic())
         self._draw(at)
         if isinstance(found, gesture.Tap):
