@@ -33,7 +33,8 @@ job without using any AI, and lets you run a few small ones a day.
 | **"What should I add to my coding agent?"** | It finds up to three GitHub skills that fit, runs their scripts in sealed copies, and says what they did |
 | **"Fix this line in my repo"** | It shows you the change and opens a pull request after your Yes. It never merges |
 | **"What is the current rate for ...?"** | It searches, compares sources, and shows the link and the page's own words |
-| **"Keep a note of this"** | It saves a note in your Box, after your Yes |
+| **"Save this idea"** | It saves a note in your Box, after your Yes |
+| **"Where is my idea about ...?"** | It finds the note by what you describe, and opens it |
 | **Any question, spoken** | It answers under the bar at the top of the screen, and reads it aloud |
 
 ## Add helpers, and Sprites come with them
@@ -50,7 +51,20 @@ all at once. Scouts only search, so they need none.
 - Each helper has its own model, effort and number of tries.
 - When a helper is done, its Sprite is deleted. Only the golden one stays.
 
-The live site runs at most 12 copies at a time. You can change that in `orbit.toml`.
+## From an idea to a tested answer
+
+You are working, and an idea comes. These are real requests, run on the live site one after another:
+
+1. **Say it.** *"Save this idea as a note: remind customers three days before their bill is due, and never
+   on a weekend."* Press Yes, and it is a note in your Box.
+2. **Ask for it later.** *"Where is my idea about reminding customers?"* It opens the note.
+3. **See what others do.** *"How many days before a bill is due is it best to send a payment reminder?"* It
+   searches the web and brings back what it found, with the sources.
+4. **Have it built.** *"Write and test a program for my idea ..."* It is built and tested in sealed Sprites,
+   and you get the answer and the program.
+
+Say exactly what you mean in the last step. When the rule was loosely worded, the Breaker disagreed with the
+Builder, and Orbit said it could not get it right instead of guessing.
 
 ## How it evolves
 
@@ -76,12 +90,12 @@ rewrite its own code or train a model. [More on this](docs/ARCHITECTURE.md#how-i
 
 ### The golden Sprite
 
-![Twelve sealed copies forked from one golden Sprite](docs/images/forks.jpg)
+![Sealed copies forked from one golden Sprite, one for each Builder and Breaker](docs/images/forks.jpg)
 
 The golden Sprite is built once with Python, Node, a browser and a
 watcher, then sealed and saved. Each piece of risky work gets a fork. Before it is used, the fork must
-try to reach the internet, name lookup, the Sprites API and the connectors, and fail. Twelve forks asked
-for at once were made, proven, used and deleted in 27 seconds.
+try to reach the internet, name lookup, the Sprites API and the connectors, and fail. When the
+work is done, the fork is deleted.
 [Every step](docs/ARCHITECTURE.md#the-golden-sprite-and-its-copies).
 
 ## Get your own
@@ -130,11 +144,10 @@ The [setup guide](docs/SETUP.md) has every step, each connector, and what to do 
 ## Where it stands
 
 **Tried on the live site:** building and testing a program, web research, checking a pasted script, Box
-averages, notes, finding and testing skills, opening a pull request, memory, voice and circling.
+averages, saving a note and finding it again, finding and testing skills, opening a pull request, memory, voice and circling.
 
 **Built and tested, not yet tried from start to finish on the live site:** checking a PDF from Box (the
-check itself was run in a real sealed copy), saving results as an Excel file, and finding an old note by
-describing it.
+check itself was run in a real sealed copy), and saving results as an Excel file.
 
 **Known limits**
 

@@ -50,7 +50,7 @@ read, correct or forget any memory.
 
 ## The golden Sprite and its copies
 
-![Twelve copies forked from one golden Sprite](images/forks.jpg)
+![Copies forked from one golden Sprite](images/forks.jpg)
 
 | Stage | What happens |
 | --- | --- |
