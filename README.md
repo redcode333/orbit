@@ -49,6 +49,10 @@ page and the panel.
   then you are asked, with each value and its source. A used value is shown with its link, date and
   reason. Which page is the official one is the model's judgement; no site or rate is built in.
   A job whose question got no answer is not marked done.
+- **What to add to your coding agent** (owner only). Ask, and Orbit searches GitHub, keeps up to three
+  skills that fit what you asked, and runs up to three of each one's own scripts, each skill in a
+  sealed copy of its own. It says why each fits, what its code reached for, and when a script ended
+  with an error, since that one may do more than was seen. You choose which to try.
 - **Why a job failed** leads with what stopped it, then what else went wrong.
 - A daily limit on model spend, $2 at list price unless you change it.
 - `orbit serve`, `ask`, `settings` and `connectors`, and an HTTP API.
