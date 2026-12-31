@@ -6,6 +6,7 @@
 
 <p align="center">
   <a href="https://orbit-live-caes3.sprites.app"><b>Try it live</b></a> ·
+  <a href="https://youtu.be/a8FD9Z2YJnY"><b>Watch the film</b></a> ·
   <a href="docs/SETUP.md">Set up your own</a> ·
   <a href="docs/ARCHITECTURE.md">How it works</a> ·
   <a href="docs/SECURITY.md">Security</a>
@@ -20,7 +21,10 @@ command tried to do, then deletes that computer.
 It does the rest of its work the same way. Helpers build a program, another helper tries to break it,
 and only what survives is kept. The next job starts from there.
 
-<!-- The demo video goes here. -->
+<p align="center">
+  <a href="https://youtu.be/a8FD9Z2YJnY"><img src="docs/images/video.jpg" alt="Watch the Orbit film on YouTube, 2 minutes" width="800"></a><br>
+  <a href="https://youtu.be/a8FD9Z2YJnY"><b>Watch the film</b></a> (2 min 8 s)
+</p>
 
 ## What Orbit can do today
 
