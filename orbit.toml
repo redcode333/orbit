@@ -38,3 +38,23 @@ per_minute = 5
 [models."gemini-3.5-flash-lite"]
 at_once = 8
 per_minute = 14
+
+# What somebody without the owner key may do on a public address. Days are UTC days.
+[visitors]
+jobs_per_day_each = 3
+jobs_per_day_per_address = 9
+jobs_per_day_total = 15
+at_once_each = 1
+request_characters = 2000
+
+# For every caller of the web address.
+[web]
+body_bytes = 32000
+requests_per_minute = 120
+logins_per_minute = 5
+streams_per_address = 4
+
+# Used instead of the numbers above when Orbit runs on its own Sprite.
+[hosted]
+copies_overall = 12
+spare_copies = 2

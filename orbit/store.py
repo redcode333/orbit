@@ -110,15 +110,50 @@ class Store:
         rows = self.db.all("select * from events where id>? order by id limit ?", after, limit)
         return [Event.model_validate({**dict(r), "data": json.loads(r["data"])}) for r in rows]
 
+    def last_event(self) -> int:
+        return int(self.db.one("select coalesce(max(id), 0) as last from events")["last"])
+
     def tasks(self, job_id: str) -> list[TaskView]:
         return [self._view(row) for row in self._task_rows(job_id)]
 
     def steps(self, task_id: str) -> int:
         return int(self._task_row(task_id)["steps"])
 
+    # Visitors. A job with no visit recorded is the owner's.
+
+    def whose(self, job_id: str) -> str:
+        self.state(job_id)
+        row = self.db.one("select who from visits where job_id=?", job_id)
+        return str(row["who"]) if row else ""
+
+    def jobs_of(self, visitor: str) -> list[JobView]:
+        rows = self.db.all(
+            "select jobs.* from jobs left join visits on visits.job_id=jobs.id"
+            " where coalesce(visits.who, '')=? order by created desc, jobs.rowid desc",
+            visitor,
+        )
+        return [JobView.model_validate(dict(row)) for row in rows]
+
+    def visits_today(self, visitor: str = "", origin: str = "") -> int:
+        """Visitor jobs started this UTC day: by one visitor, from one address, or by everyone."""
+        row = self.db.one(
+            "select count(*) as total from visits where time>=?"
+            " and (?='' or who=?) and (?='' or origin=?)",
+            now()[:10],
+            visitor,
+            visitor,
+            origin,
+            origin,
+        )
+        return int(row["total"])
+
+    def job_events(self, job_id: str) -> list[Event]:
+        rows = self.db.all("select * from events where job_id=? order by id", job_id)
+        return [Event.model_validate({**dict(r), "data": json.loads(r["data"])}) for r in rows]
+
     # Jobs
 
-    def create_job(self, request: str) -> str:
+    def create_job(self, request: str, visitor: str = "", origin: str = "") -> str:
         job_id = secrets.token_hex(8)
         with self.db.change() as change:
             change.execute(
@@ -129,6 +164,8 @@ class Store:
                 now(),
             )
             change.event(job_id, "job_created", request=request)
+            if visitor:
+                change.execute("insert into visits values(?,?,?,?)", job_id, visitor, origin, now())
         return job_id
 
     def move_job(

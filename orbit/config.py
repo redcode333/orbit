@@ -11,6 +11,39 @@ class ModelLimits(BaseModel):
     per_minute: int = Field(default=10, ge=1)
 
 
+class VisitorLimits(BaseModel):
+    """What somebody without the owner key may do on a public address."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    jobs_per_day_each: int = Field(default=3, ge=0)
+    # A visitor who clears their cookie is still counted by address.
+    jobs_per_day_per_address: int = Field(default=9, ge=0)
+    jobs_per_day_total: int = Field(default=15, ge=0)
+    at_once_each: int = Field(default=1, ge=1)
+    request_characters: int = Field(default=2000, ge=1, le=8000)
+
+
+class WebLimits(BaseModel):
+    """For everyone who calls, owner included."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    body_bytes: int = Field(default=32_000, ge=1000)
+    requests_per_minute: int = Field(default=120, ge=1)
+    logins_per_minute: int = Field(default=5, ge=1)
+    streams_per_address: int = Field(default=4, ge=1)
+
+
+class Hosted(BaseModel):
+    """Kept smaller than on a laptop, because spares that wait are billed."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    copies_overall: int = Field(default=12, ge=1)
+    spare_copies: int = Field(default=2, ge=0)
+
+
 class Limits(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -34,6 +67,9 @@ class Limits(BaseModel):
     brain_company: str = ""
     brain_connector: str = ""
     models: dict[str, ModelLimits] = Field(default_factory=dict[str, ModelLimits])
+    visitors: VisitorLimits = Field(default_factory=VisitorLimits)
+    web: WebLimits = Field(default_factory=WebLimits)
+    hosted: Hosted = Field(default_factory=Hosted)
 
 
 def load_limits(path: Path) -> Limits:

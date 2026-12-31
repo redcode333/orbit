@@ -48,7 +48,10 @@ create table if not exists model_calls(
   id integer primary key autoincrement, job_id text not null, role text not null,
   model text not null, switched_from text, input_tokens integer not null,
   output_tokens integer not null, seconds real not null, time text not null);
+create table if not exists visits(
+  job_id text primary key, who text not null, origin text not null, time text not null);
 create index if not exists calls_by_job on model_calls(job_id);
+create index if not exists events_by_job on events(job_id);
 create index if not exists tasks_by_job on tasks(job_id);
 create index if not exists findings_by_job on findings(job_id);
 """

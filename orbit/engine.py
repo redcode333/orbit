@@ -3,6 +3,7 @@
 import asyncio
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
+from contextvars import copy_context
 from functools import partial
 from pathlib import Path
 
@@ -27,6 +28,7 @@ from orbit.runner import HelperRun, clean, run_task
 from orbit.slots import FairSlots
 from orbit.states import FINISHED_TASKS, JobState, TaskState
 from orbit.store import Receipt, Store
+from orbit.visitor import VISITOR
 from orbit.why import why_failed
 
 log = logging.getLogger("orbit")
@@ -95,6 +97,9 @@ class Engine:
     def events(self, after: int = 0) -> list[Event]:
         return self._store.events(after)
 
+    def last_event(self) -> int:
+        return self._store.last_event()
+
     def receipts(self, job_id: str) -> list[Receipt]:
         return self._store.receipts(job_id)
 
@@ -103,13 +108,28 @@ class Engine:
 
     # What the owner does
 
-    def submit(self, request: str) -> JobView:
-        job_id = self._store.create_job(request)
+    def whose(self, job_id: str) -> str:
+        """The visitor who asked, or empty for the owner."""
+        return self._store.whose(job_id)
+
+    def jobs_of(self, visitor: str) -> list[JobView]:
+        return self._store.jobs_of(visitor)
+
+    def job_events(self, job_id: str) -> list[Event]:
+        return self._store.job_events(job_id)
+
+    def visits_today(self, visitor: str = "", origin: str = "") -> int:
+        return self._store.visits_today(visitor, origin)
+
+    def submit(self, request: str, visitor: str = "", origin: str = "") -> JobView:
+        job_id = self._store.create_job(request, visitor, origin)
         if self.lab:
             self.lab.wake()
         self._wake[job_id] = asyncio.Event()
         self._live[job_id] = set()
-        driver = asyncio.create_task(self._drive(job_id))
+        context = copy_context()
+        context.run(VISITOR.set, visitor)
+        driver = asyncio.create_task(self._drive(job_id), context=context)
         self._drivers[job_id] = driver
         driver.add_done_callback(lambda _: self._forget(job_id))
         return self.job(job_id)

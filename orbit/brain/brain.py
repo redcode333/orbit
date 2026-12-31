@@ -16,6 +16,7 @@ from orbit.config import Limits, ModelLimits
 from orbit.db import now
 from orbit.models import Frozen
 from orbit.store import Store
+from orbit.visitor import VISITOR
 
 # Attempts on one model before moving to the lighter one.
 ATTEMPTS = 3
@@ -194,12 +195,15 @@ class Brain:
 
     def count(self, who: Who) -> int:
         """The most helpers of this kind a job may use. Orbit is always one."""
-        if who == Who.ORBIT:
+        # A visitor gets one of each, whatever the owner has set.
+        if who == Who.ORBIT or VISITOR.get():
             return 1
         row = self.store.db.one("select value from options where name=?", f"count:{who}")
         return int(row["value"]) if row else COUNTS[who]
 
     def always_all(self) -> bool:
+        if VISITOR.get():
+            return False
         row = self.store.db.one("select value from options where name='always_all'")
         return bool(row and row["value"] == "1")
 
