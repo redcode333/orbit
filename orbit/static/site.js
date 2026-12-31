@@ -71,3 +71,13 @@ function loop(){tm.forEach(clearTimeout);tm=[];const q='Is this hook safe?',o=$(
 const hold=$('#hold'),icon=()=>{hold.innerHTML=going?'<svg viewBox="0 0 16 16"><path d="M3 1h4v14H3zM9 1h4v14H9z"/></svg>':'<svg viewBox="0 0 16 16"><path d="M3 1l12 7-12 7z"/></svg>';hold.setAttribute('aria-label',going?'Pause':'Play')};
 hold.onclick=()=>{going=!going;icon();if(going)loop();else{tm.forEach(clearTimeout);last()}};icon();fit();circ('link');new IntersectionObserver((e,o)=>{if(e[0].isIntersecting){o.disconnect();circ('link')}},{threshold:.5}).observe($('#cs'));addEventListener('resize',fit);last();if(going){let on=false;new IntersectionObserver(e=>{if(e[0].isIntersecting&&!on&&going){on=true;setTimeout(()=>going&&loop(),1800)}},{threshold:.35}).observe(film)}
 }
+/* The ask bar at the foot types out things to ask for, one after another. */
+if(!matchMedia('(prefers-reduced-motion:reduce)').matches){
+ const box=document.getElementById('asks'),jobs=['split a dinner bill three ways','write me a program that renames my photos','is this install script safe?','design a poster for our bake sale'];
+ let n=0,at=jobs[0].length,back=true;
+ setTimeout(function type(){
+  at+=back?-1:1;box.textContent=jobs[n].slice(0,at);
+  let wait=back?26:58;
+  if(!at){back=false;n=(n+1)%jobs.length;wait=300}
+  else if(at===jobs[n].length){back=true;wait=1900}
+  setTimeout(type,wait)},1900)}
