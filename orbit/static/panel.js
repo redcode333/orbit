@@ -84,7 +84,8 @@ function act(list){const a=$('#act'),key=list.map(x=>x[0]).join('|')+cur+(rp?'r'
 function buttons(j){
   if(rp)return act([['Watch again',()=>play(rp.data)],['Leave the replay',leave]]);
   const out=[];
-  if(j&&j.state==='waiting_for_you'&&me.owner)out.push(['Keep',()=>post('approve')],['No',()=>post('reject')]);
+  if(j&&j.state==='waiting_for_you'&&me.owner)out.push(['Yes',()=>post('approve')],['No',()=>post('reject')]);
+  if(j&&j.mail&&me.owner&&!rp)out.push(['Open in my mail app',()=>{location.href=`mailto:${encodeURIComponent(j.mail.to).replace('%40','@')}?subject=${encodeURIComponent(j.mail.subject)}&body=${encodeURIComponent(j.mail.body)}`}]);
   if(j&&j.state==='question')out.push(['Stop',()=>post('stop')]);
   if(!j&&me.replay&&!draft)out.push(['Watch a real run',watch]);
   if(limited&&me.replay&&j)out.push(['Watch the replay',watch]);

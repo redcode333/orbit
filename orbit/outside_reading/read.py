@@ -20,7 +20,7 @@ TEXT = 2000
 MOST_PAGES = 100
 
 
-def _number(value: object) -> float | None:
+def number_of(value: object) -> float | None:
     if isinstance(value, bool) or value is None:
         return None
     if isinstance(value, int | float):
@@ -55,7 +55,7 @@ def table(rows: Iterable[Sequence[object]]) -> dict[str, object]:
         if len(sample) < SAMPLE_ROWS:
             sample.append([_cell(value) for value in values])
         for place, value in enumerate(values):
-            if (number := _number(value)) is not None:
+            if (number := number_of(value)) is not None:
                 totals[place].append(number)
     numbers = [
         {
@@ -71,25 +71,37 @@ def table(rows: Iterable[Sequence[object]]) -> dict[str, object]:
     return {"columns": columns, "rows": count, "sample": sample, "numbers": numbers}
 
 
-def read(path: str, kind: str) -> dict[str, object]:
+def load(source: str | io.BytesIO, kind: str) -> tuple[list[Sequence[object]] | None, str]:
+    """The rows of a table, or else the words of a document."""
     if kind == "xlsx":
         import openpyxl
 
-        book = openpyxl.load_workbook(path, read_only=True, data_only=True)
+        book = openpyxl.load_workbook(source, read_only=True, data_only=True)
         shown = [sheet for sheet in book.worksheets if sheet.sheet_state == "visible"]
-        return table(shown[0].iter_rows(values_only=True))
-    if kind == "csv":
-        with open(path, encoding="utf-8-sig", errors="replace", newline="") as file:
-            return table(csv.reader(io.StringIO(file.read())))
+        rows: list[Sequence[object]] = []
+        for row in shown[0].iter_rows(values_only=True):
+            rows.append(row)
+            if len(rows) > MOST_ROWS:
+                raise ValueError("too many rows")
+        book.close()
+        return rows, ""
     if kind == "pdf":
         import pypdf
 
-        pages = pypdf.PdfReader(path).pages
-        text = "\n".join(page.extract_text() for page in list(pages)[:MOST_PAGES])
-    else:
-        with open(path, encoding="utf-8-sig", errors="replace") as file:
-            text = file.read(TEXT * 20)
-    return {"text": clean_text(text, TEXT)}
+        pages = pypdf.PdfReader(source).pages
+        return None, "\n".join(page.extract_text() for page in list(pages)[:MOST_PAGES])
+    if isinstance(source, str):
+        with open(source, "rb") as file:
+            source = io.BytesIO(file.read())
+    words = source.getvalue().decode("utf-8-sig", errors="replace")
+    if kind == "csv":
+        return list(csv.reader(io.StringIO(words))), ""
+    return None, words[: TEXT * 20]
+
+
+def read(path: str, kind: str) -> dict[str, object]:
+    rows, words = load(path, kind)
+    return {"text": clean_text(words, TEXT)} if rows is None else table(rows)
 
 
 def main() -> None:

@@ -6,6 +6,7 @@ sees them. It asks no model.
 
 from collections.abc import Sequence
 
+from orbit.helpers.files import Files
 from orbit.helpers.results import Facts
 from orbit.interfaces import Tools
 from orbit.models import Done, Failed, Finding, Outcome, Task
@@ -14,10 +15,15 @@ from orbit.search import Search, SearchError
 
 
 class Scout:
-    def __init__(self, search: Search) -> None:
+    def __init__(self, search: Search, files: Files | None = None) -> None:
         self.search = search
+        self.files = files
 
     async def run(self, task: Task, notes: Sequence[Finding], tools: Tools) -> Outcome:
+        if task.brief.files:
+            if self.files is None:
+                return Failed(why="Box is not connected.")
+            return await self.files.run(task, tools)
         question = task.brief.approach or task.brief.goal
         await tools.progress(f"searching the web: {question}")
         try:

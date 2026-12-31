@@ -72,6 +72,8 @@ class Engine:
         self.helpers = helpers
         self.limits = limits
         self.lab = lab
+        # Called with a job the owner agreed to. Says what was done, or nothing.
+        self.on_yes: Callable[[JobView], Awaitable[str | None]] | None = None
         self.learner = learner
         self._learning: set[asyncio.Task[None]] = set()
         # Taken first: recovery below would stop the jobs of an engine that is still running.
@@ -144,6 +146,14 @@ class Engine:
         if self._store.state(job_id) != JobState.WAITING_FOR_YOU:
             return False
         self._store.move_job(job_id, JobState.DONE)
+        return True
+
+    async def yes(self, job_id: str) -> bool:
+        """The owner's Yes. Whatever was waiting for it is done once, and said."""
+        if not self.approve(job_id):
+            return False
+        if self.on_yes and (said := await self.on_yes(self.job(job_id))):
+            self._store.job_event(job_id, "written", text=said)
         return True
 
     def reject(self, job_id: str) -> bool:

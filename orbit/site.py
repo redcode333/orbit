@@ -359,7 +359,7 @@ def add_site(
     @api.post("/jobs/{job_id}/approve")
     async def approve(job_id: str, who: Annotated[Caller, Depends(owner_only)]) -> dict[str, Any]:
         mine(job_id, who)
-        engine.approve(job_id)
+        await engine.yes(job_id)
         return shown(job_id, who)
 
     @api.post("/jobs/{job_id}/reject")

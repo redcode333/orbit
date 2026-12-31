@@ -14,15 +14,18 @@ import uvicorn
 
 from orbit.api import create_app
 from orbit.board import Board
+from orbit.box import Box
 from orbit.brain.brain import Brain
 from orbit.brain.companies import COMPANIES, choose
 from orbit.bridge.connect import gateway, listed
 from orbit.bridge.forwarder import SEARCH
 from orbit.config import Limits, load_limits
 from orbit.engine import Engine
+from orbit.gate import carry_out
 from orbit.helpers.breaker import Breaker
 from orbit.helpers.builder import Builder
 from orbit.helpers.coordinator import Swarm
+from orbit.helpers.files import Files, pending
 from orbit.helpers.judge import Judge
 from orbit.helpers.learner import Learner
 from orbit.helpers.scout import Scout
@@ -37,7 +40,7 @@ from orbit.memory.off import Off
 from orbit.memory.pinecone import Pinecone
 from orbit.memory.record import Backend, MemoryDown
 from orbit.memory.scoped import ScopedMemory
-from orbit.models import Role
+from orbit.models import JobView, Role
 from orbit.paths import data_dir, move_data
 from orbit.search import Tavily
 from orbit.site import SiteOptions, add_site, keep_awake_while_working
@@ -122,6 +125,8 @@ async def running(
         brain = Brain(COMPANIES[company][1](address, http), limits)
         how = f"through the {SEARCH} connector" if SEARCH in found else "keyless"
         say(f"search: Tavily, {how}")
+        box = Box(found["box"], http) if "box" in found else None
+        say(f"files: {'Box, through its connector' if box else 'no Box connector'}")
         memory = Memory(await _backend(found, http, local_memory, say), owner)
         lab = hosted_lab(data, limits, owner) if hosted else fly_lab(env, limits, owner)
         scoped = ScopedMemory(memory)
@@ -132,9 +137,11 @@ async def running(
             engine = Engine(
                 database,
                 # On a server nobody can open a folder, and its path is nobody's business.
-                Swarm(brain, scoped, keep=None if hosted else data / "jobs"),
+                Swarm(brain, scoped, keep=None if hosted else data / "jobs", box=box is not None),
                 {
-                    Role.SCOUT: Scout(Tavily(http, connector=found.get(SEARCH, ""))),
+                    Role.SCOUT: Scout(
+                        Tavily(http, connector=found.get(SEARCH, "")), Files(brain, box)
+                    ),
                     Role.BUILDER: Builder(brain, board),
                     Role.BREAKER: Breaker(brain, board),
                     Role.JUDGE: Judge(brain, board),
@@ -144,6 +151,12 @@ async def running(
                 brain,
                 Learner(brain, scoped),
             )
+
+            async def agreed(job: JobView) -> str | None:
+                write = pending(job)
+                return await carry_out(write, box) if write and box else None
+
+            engine.on_yes = agreed
             try:
                 yield engine, brain, memory
             finally:

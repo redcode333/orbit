@@ -98,7 +98,7 @@ def create_app(
 
     @routes.post("/jobs/{job_id}/approve")
     async def approve(job_id: str) -> Changed:
-        return Changed(changed=engine.approve(job_id), job=engine.job(job_id))
+        return Changed(changed=await engine.yes(job_id), job=engine.job(job_id))
 
     @routes.post("/jobs/{job_id}/reject")
     async def reject(job_id: str) -> Changed:

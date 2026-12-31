@@ -8,6 +8,7 @@ import json
 from collections.abc import Sequence
 from typing import Any, cast
 
+from orbit.helpers.files import Answered
 from orbit.helpers.results import Built, Cases, Facts, Judged
 from orbit.memory.secrets import looks_secret
 from orbit.models import Event, Role
@@ -26,7 +27,7 @@ SAVED = {
 }
 
 
-def _parsed[T: (Facts, Built, Cases, Judged)](shape: type[T], text: str) -> T | None:
+def _parsed[T: (Facts, Built, Cases, Judged, Answered)](shape: type[T], text: str) -> T | None:
     try:
         return shape.model_validate_json(text)
     except ValueError:
@@ -48,6 +49,7 @@ class _View:
         # The last ranking, which holds the answer itself.
         self.ranking: Judged | None = None
         self.watched = ""
+        self.mail: dict[str, str] | None = None
         # The rules Orbit chose, gathered into one message.
         self.rules: list[str] = []
         self.rules_message: dict[str, Any] = {}
@@ -123,6 +125,9 @@ class _View:
                         self.text(data.get("text")),
                         name=name,
                     )
+            case "written":
+                self.say = self.text(data.get("text"))
+                self.post(ORBIT, self.say)
             case "contract":
                 self.post(ORBIT, "Here is what done means.", self.text(data.get("text")))
             case "chose":
@@ -232,7 +237,7 @@ class _View:
                 self.post(ORBIT, said or "Done.", self.text(detail))
             case "waiting_for_you":
                 said, detail = answered(str(data.get("summary") or ""), self.ranking)
-                self.say = "Ready." if self.public else "Ready. Keep it?"
+                self.say = "Ready." if self.public else "Waiting for your Yes or No."
                 self.post(ORBIT, self.text(said) or "Ready.", self.text(detail), face="need")
             case "failed":
                 said, detail = failed(str(data.get("why") or ""), self.ranking)
@@ -265,6 +270,14 @@ class _View:
             self.post(BREAKER, said, self.text(tried), name=name)
         elif role == Role.JUDGE and (judged := _parsed(Judged, text)):
             self.judged(judged)
+        elif role == Role.SCOUT and not self.public and (files := _parsed(Answered, text)):
+            if files.mail:
+                self.mail = files.mail.model_dump()
+                self.post(
+                    ORBIT,
+                    "I drafted a mail. Press Open in my mail app, attach the file yourself and "
+                    "send it. I never send mail.",
+                )
         elif role == Role.JUDGE:
             # What the watcher saw a pasted program try. Its names are the program's own, so no
             # line of it is left out: that would hide what it did.
@@ -299,6 +312,7 @@ class _View:
             "helpers": list(self.helpers.values()),
             "messages": self.messages,
             "question": question,
+            "mail": self.mail,
         }
 
 

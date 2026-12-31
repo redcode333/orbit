@@ -3,7 +3,9 @@
 Only what the plain code there has cleaned comes back, and it is checked again out here.
 """
 
+import io
 import json
+import zipfile
 from collections.abc import Sequence
 from pathlib import Path, PurePosixPath
 
@@ -51,8 +53,8 @@ def _source(name: str) -> bytes:
     return (HERE / name).read_bytes()
 
 
-async def _run(copy: SealedCopy, command: list[str]) -> object:
-    report = await copy.run(command, SECONDS)
+async def _run(copy: SealedCopy, command: list[str], seconds: float = SECONDS) -> object:
+    report = await copy.run(command, seconds)
     if report.flagged or report.stopped is not None or report.exit_code:
         raise OutsideError(report.stopped or "it could not be opened safely")
     for line in reversed(report.stdout.splitlines()):
@@ -103,3 +105,82 @@ async def read_file(copy: SealedCopy, name: str, data: bytes) -> Contents:
         return Contents.model_validate({**found, "name": shown})  # pyright: ignore
     except (OutsideError, ValidationError) as error:
         return Contents(name=shown, broken=str(error)[:120])
+
+
+FOLDER_SECONDS = 300
+MOST_EACH = 5_000_000
+MOST_TOGETHER = 12_000_000
+
+
+class Shape(BaseModel):
+    columns: list[str]
+    files: int
+    such_as: list[str]
+
+
+class Look(BaseModel):
+    """What the model may see of the files: column names, five rows and a little text."""
+
+    files: int
+    shapes: list[Shape]
+    samples: list[dict[str, str | list[str]]]
+    documents: list[dict[str, str]]
+
+
+class Worked(BaseModel):
+    result: float | None
+    groups: list[tuple[str, float]]
+    group_count: int
+    used: int
+    rows: int
+    skipped: list[tuple[str, str]]
+    skipped_count: int
+    missing: list[str]
+    unread_dates: int
+
+
+def pack(files: Sequence[tuple[str, bytes]]) -> tuple[bytes, list[tuple[str, str]]]:
+    """One archive under names of our own, and what was left out of it and why."""
+    archive = io.BytesIO()
+    listed: list[dict[str, str]] = []
+    left: list[tuple[str, str]] = []
+    total = 0
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as packed:
+        for place, (name, data) in enumerate(files):
+            shown = clean_line(name, 120)
+            kind = KINDS.get(PurePosixPath(shown).suffix.lower())
+            if kind is None:
+                left.append((shown, "not an Excel, CSV, PDF or text file"))
+            elif len(data) > MOST_EACH or total + len(data) > MOST_TOGETHER:
+                left.append((shown, "too large"))
+            else:
+                total += len(data)
+                inside = f"f{place:05}.{kind}"
+                packed.writestr(inside, data)
+                listed.append({"inside": inside, "name": shown, "kind": kind})
+        packed.writestr("list.json", json.dumps(listed))
+    return archive.getvalue(), left
+
+
+async def _folder(copy: SealedCopy, asked: dict[str, object]) -> object:
+    await copy.put({"asked.json": json.dumps(asked).encode()})
+    return await _run(copy, [READERS, "folder.py"], FOLDER_SECONDS)
+
+
+async def put_folder(copy: SealedCopy, archive: bytes) -> None:
+    code = {name: _source(name) for name in ("clean.py", "read.py", "folder.py")}
+    await copy.put({**code, "files.zip": archive})
+
+
+async def look_folder(copy: SealedCopy) -> Look:
+    try:
+        return Look.model_validate(await _folder(copy, {"do": "look"}))
+    except ValidationError:
+        raise OutsideError("nothing readable came back") from None
+
+
+async def work_folder(copy: SealedCopy, plan: dict[str, object]) -> Worked:
+    try:
+        return Worked.model_validate(await _folder(copy, {"do": "work", "plan": plan}))
+    except ValidationError:
+        raise OutsideError("nothing readable came back") from None

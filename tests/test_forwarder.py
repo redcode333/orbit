@@ -105,6 +105,10 @@ async def test_only_gemini_and_pinecone_are_passed_on(forwarder: str) -> None:
     "path",
     [
         "/box/b1/files",
+        "/box/b1/2.0/users/me",
+        "/box/b1/2.0/folders/1",
+        "/box/b1/2.0/files/1",
+        "/box/b1/2.0/collaborations",
         "/gemini/other-id/x",
         "/gemini/g1/../../box/b1/x",
         "/gemini/g1/%2e%2e/%2e%2e/box/b1/x",
@@ -125,7 +129,7 @@ async def test_everything_else_is_refused(forwarder: str, path: str) -> None:
 
 async def test_the_list_shows_only_what_is_passed_on(forwarder: str) -> None:
     listed = (await call("GET", f"{forwarder}/list")).json()
-    assert [c["id"] for c in listed["connections"]] == ["g1", "p1", "t1"]
+    assert [c["id"] for c in listed["connections"]] == ["g1", "p1", "b1", "t1"]
 
 
 async def test_the_search_connector_is_passed_on(forwarder: str) -> None:
@@ -153,3 +157,12 @@ async def test_one_named_connection_can_be_let_through_and_no_other() -> None:
         for each in (server, gateway):
             each.shutdown()
             each.server_close()
+
+
+async def test_box_is_passed_on_only_for_what_orbit_does(forwarder: str) -> None:
+    listing = await call("GET", f"{forwarder}/box/b1/2.0/folders/7/items")
+    assert listing.status_code == 200
+    for method in ("DELETE", "PUT", "PATCH"):
+        for path in ("/2.0/files/7/content", "/2.0/files/7", "/2.0/folders/7"):
+            done = await call(method, f"{forwarder}/box/b1{path}")
+            assert done.status_code in (403, 501)

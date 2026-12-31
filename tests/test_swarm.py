@@ -14,9 +14,11 @@ from orbit.brain.provider import Ask, Raw
 from orbit.brain.settings import Who
 from orbit.config import Limits
 from orbit.engine import Engine
+from orbit.gate import carry_out
 from orbit.helpers.breaker import Breaker
 from orbit.helpers.builder import Builder
 from orbit.helpers.coordinator import Swarm
+from orbit.helpers.files import Files, pending
 from orbit.helpers.judge import Judge
 from orbit.helpers.learner import Learner
 from orbit.helpers.scout import Scout
@@ -28,6 +30,7 @@ from orbit.search import Page, SearchError
 from orbit.states import JobState
 from orbit.view import view
 
+from .fake_box import FakeBox
 from .fake_model import FakeProvider
 from .local_lab import LocalLab
 from .scripted import reach, until
@@ -125,6 +128,8 @@ class Script:
         self.settlings: list[str] = [settling()]
         # What Orbit decides to do, in turn. The last one stays.
         self.moves: list[str] = [move("build")]
+        # What Orbit says to work out from the owner's files.
+        self.sum = ""
 
     def __call__(self, ask: Ask) -> str:
         system, prompt = ask.system, ask.prompt
@@ -143,6 +148,8 @@ class Script:
                     }
                 )
             return json.dumps({"rulings": rulings})
+        if "You never see the whole data" in system:
+            return self.sum
         if "deciding what a request needs" in system:
             return self.moves.pop(0) if len(self.moves) > 1 else self.moves[0]
         if "weighing what pages say" in system:
@@ -195,14 +202,16 @@ class World:
         self.brain = Brain(self.model, Limits.model_validate({"models": models}))
         self.lab = LocalLab()
         self.finder = Finder(self.script)
+        self.box = FakeBox()
+        files = Files(self.brain, self.box.client())
         self.memory = Memory(LocalMemory(), "me")
         board = Board(self.brain, self.memory)
         limits = Limits(max_running_helpers=20, max_running_per_job=14, rounds_per_job=10)
         self.engine = Engine(
             folder / "o.db",
-            Swarm(self.brain, self.memory, keep=folder / "jobs"),
+            Swarm(self.brain, self.memory, keep=folder / "jobs", box=True),
             {
-                Role.SCOUT: Scout(self.finder),
+                Role.SCOUT: Scout(self.finder, files),
                 Role.BUILDER: Builder(self.brain, board),
                 Role.BREAKER: Breaker(self.brain, board),
                 Role.JUDGE: Judge(self.brain, board),
@@ -212,6 +221,12 @@ class World:
             self.brain,
             Learner(self.brain, self.memory),
         )
+
+        async def agreed(job: JobView) -> str | None:
+            write = pending(job)
+            return await carry_out(write, self.box.client()) if write else None
+
+        self.engine.on_yes = agreed
 
     def team(self, scouts: int = 2, builders: int = 5) -> None:
         """A bigger team than the default, as an owner would choose it."""

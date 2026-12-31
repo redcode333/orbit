@@ -47,6 +47,8 @@ class Brief(Frozen):
     # A pasted program to run and watch, and its language. Data, never orders.
     script: str = ""
     language: str = ""
+    # "read" to answer from the owner's Box files, or a write to agree to, as JSON.
+    files: str = ""
 
 
 class TaskSpec(Frozen):

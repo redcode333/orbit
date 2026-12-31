@@ -6,7 +6,7 @@ It keeps no state of its own. What has happened is read from the job each time.
 import json
 import re
 from collections.abc import Sequence
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import NamedTuple, cast
 
@@ -16,8 +16,10 @@ from orbit.brain.brain import Brain
 from orbit.brain.settings import Who
 from orbit.contract import Contract, Field
 from orbit.data import as_data
+from orbit.gate import Write
 from orbit.helpers.breaker import Written, usable
 from orbit.helpers.common import instructions
+from orbit.helpers.files import OWNER_ONLY, Answered
 from orbit.helpers.results import Built, Cases, Facts, Judged, Scored
 from orbit.memory.memory import Memory
 from orbit.models import (
@@ -51,6 +53,7 @@ from orbit.states import TaskState
 from orbit.store import name_of
 from orbit.think import MOST_QUESTIONS, Move, cited, composed, pasted, shown, unwritten
 from orbit.tools import Tool, find_tool
+from orbit.visitor import VISITOR
 
 FIX_ROUNDS = 3
 QUESTIONS = (
@@ -234,14 +237,31 @@ def _pages(facts: Sequence[Finding]) -> list[Page]:
     return [page for f in facts for page in Facts.model_validate_json(f.text).pages]
 
 
+def _from_files(job: JobView) -> Sequence[TaskSpec] | Decision:
+    found = _results(job, Role.SCOUT)
+    if not found:
+        return ()
+    answered = Answered.model_validate_json(found[0].text)
+    write = answered.write
+    said = [answered.text, write.shown() if write else ""]
+    summary = "\n\n".join(part for part in said if part)
+    return Decision(next=Next.ASK_OWNER if write else Next.DONE, summary=summary)
+
+
 def _unanswered(why: str) -> Decision:
     return Decision(next=Next.FAILED, summary=f"I have no answer for you: {why}")
 
 
 class Swarm:
     def __init__(
-        self, brain: Brain, memory: Memory | None = None, keep: Path | None = None
+        self,
+        brain: Brain,
+        memory: Memory | None = None,
+        keep: Path | None = None,
+        box: bool = False,
     ) -> None:
+        # True if Box is connected. Only the owner's jobs may use it.
+        self.box = box
         self.brain = brain
         self.memory = memory
         # Where the best programs are written, so that the owner can pick one.
@@ -260,6 +280,8 @@ class Swarm:
             return ()
         if Role.SCOUT in last:
             brief = _latest(job, Role.SCOUT)[0].brief
+            if brief.files:
+                return _from_files(job)
             # A search Orbit made for itself, with no contract yet: it decides again.
             if not brief.contract:
                 return await self._think(job)
@@ -327,6 +349,8 @@ class Swarm:
                 language=move.language,
             )
             return (_spec("judge", 1, job.round + 1, brief),)
+        if move.action in ("files", "note"):
+            return self._box(job, move)
         if move.action == "build":
             return await self._start(job, move, facts)
         if move.action == "research":
@@ -345,6 +369,28 @@ class Swarm:
         if not move.reply.strip():
             return _unanswered("the model gave none.")
         return Decision(next=Next.DONE, summary=composed(move, pages, bool(looked), said))
+
+    def _box(self, job: JobView, move: Move) -> Sequence[TaskSpec] | Decision:
+        """The owner's Box. Plain code, not the model, decides who may reach it."""
+        if VISITOR.get():
+            return _unanswered(OWNER_ONLY)
+        if not self.box:
+            return _unanswered("Box is not connected.")
+        files = "read"
+        if move.action == "note":
+            body = move.note_body.strip()[:4000]
+            if not body:
+                return _unanswered("there was nothing to put in the note.")
+            title = "".join(c for c in move.note_title if c.isalnum() or c in " -").strip()[:60]
+            name = f"{title or 'Note'} {datetime.now():%Y-%m-%d %H%M}.md"
+            files = Write(folder="Notes", name=name, content=body + "\n").model_dump_json()
+        brief = Brief(
+            goal=job.request,
+            bring_back="the answer from the owner's files",
+            stop_when="you have it",
+            files=files,
+        )
+        return (_spec("scout", 1, job.round + 1, brief),)
 
     def _research(self, job: JobView, move: Move) -> Sequence[TaskSpec]:
         asked = [q for q in dict.fromkeys(move.questions) if q.strip()] or [job.request]
