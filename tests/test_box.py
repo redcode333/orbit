@@ -14,6 +14,7 @@ import httpx
 import pytest
 
 from orbit.box import Box, BoxError, BoxFile
+from orbit.brain.provider import Ask
 from orbit.bridge.forwarder import BOX
 from orbit.helpers.files import OWNER_ONLY, number, pending
 from orbit.models import Role
@@ -188,3 +189,32 @@ async def test_a_region_held_in_the_file_name_is_named(world: World) -> None:
     assert job.state == JobState.DONE, job.why
     assert "Best region: sales north, 25" in (job.summary or "")
     assert "- sales east: 20" in (job.summary or "")
+
+
+async def test_a_saved_note_can_be_found_and_opened(world: World) -> None:
+    notes = world.box.folder("Orbit", "Notes")
+    world.box.add("Shopping 2026-12-30 0900.md", notes, b"milk")
+    wanted = world.box.add("Hackathon Ideas 2026-12-31 1404.md", notes, b"ideas")
+    asked: list[str] = []
+
+    def pick(prompt: str) -> str:
+        asked.append(prompt)
+        return json.dumps({"numbers": [1, 9]})
+
+    decide = world.script
+
+    def answer(ask: Ask) -> str:
+        if "looking for something you saved" in ask.system:
+            return pick(ask.prompt)
+        return decide(ask)
+
+    world.model.otherwise = answer
+    world.script.moves = [move("saved")]
+    job = await world.finish("where did my hackathon notes go?")
+    assert job.summary is not None
+    assert job.summary.startswith("Opening it in Box.")
+    assert f"https://app.box.com/file/{wanted}" in job.summary
+    assert "Orbit/Notes" in job.summary
+    # Newest first, and a number that is not on the list is nothing.
+    assert "1. Notes/Hackathon Ideas" in asked[0]
+    assert "Shopping" not in job.summary

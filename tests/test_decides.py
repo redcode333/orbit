@@ -150,6 +150,7 @@ def test_the_moves_the_model_can_make_are_in_its_schema() -> None:
         "tries",
         "skills",
         "pr",
+        "saved",
     }
     assert set(
         json.loads(json.dumps(Move.model_json_schema()))["properties"]["action"]["enum"]

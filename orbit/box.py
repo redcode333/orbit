@@ -68,6 +68,14 @@ class Box:
         # Of two that are the same, the one with the shorter name is taken as the original.
         return sorted(found, key=lambda f: (len(f.name), f.name, f.id))
 
+    async def saved(self) -> list[tuple[str, BoxFile]]:
+        """What Orbit itself wrote: its notes and reports, each with the folder it is in."""
+        found: list[tuple[str, BoxFile]] = []
+        for folder in OURS:
+            inside = await self._items(await self._folder(folder, await self._orbit()))
+            found += [(folder, self._file(e)) for e in inside if e["type"] == "file"]
+        return found
+
     async def download(self, files: Sequence[BoxFile]) -> list[bytes]:
         """Only ever given what `files` listed, so nothing outside Orbit is asked for."""
         turns = asyncio.Semaphore(AT_ONCE)

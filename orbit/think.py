@@ -28,7 +28,17 @@ class Cited(BaseModel):
 
 class Move(BaseModel):
     action: Literal[
-        "reply", "research", "build", "ask", "check", "files", "note", "tries", "skills", "pr"
+        "reply",
+        "research",
+        "build",
+        "ask",
+        "check",
+        "files",
+        "note",
+        "saved",
+        "tries",
+        "skills",
+        "pr",
     ]
     why: str
     # research: one search each.

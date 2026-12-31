@@ -37,6 +37,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtNetwork import QNetworkCookie
 from PySide6.QtWebEngineCore import (
+    QWebEngineNewWindowRequest,
     QWebEnginePage,
     QWebEnginePermission,
     QWebEngineProfile,
@@ -68,6 +69,8 @@ from desktop.client import (
 from desktop.island import Island, settings
 from desktop.keys import escape, held, typed
 
+# The one address the panel may have opened without a click: a file in your Box.
+BOX_FILE = re.compile(r"orbit-app:open:(https://app\.box\.com/file/\d{1,20})")
 FADE_SECONDS = 2.0
 GREETING = re.compile(r"(?i)^\s*(hey|hi|hello|okay|ok)[,\s]+orbit\b[\s,.!?]*")
 SIGN_IN_MS = 800
@@ -255,6 +258,12 @@ class Page(QWebEnginePage):
         super().__init__(profile, parent)
         self._home = QUrl(address)
         self.permissionRequested.connect(self._asked)
+        self.newWindowRequested.connect(self._elsewhere)
+
+    def _elsewhere(self, request: QWebEngineNewWindowRequest) -> None:
+        """A link the panel would open in a new tab opens in your usual browser."""
+        if request.requestedUrl().scheme() in ("mailto", "https"):
+            QDesktopServices.openUrl(request.requestedUrl())
 
     def javaScriptConsoleMessage(
         self,
@@ -266,6 +275,8 @@ class Page(QWebEnginePage):
         # How the panel's fold and close buttons reach the window. Only our page is loaded here.
         if message in ("orbit-app:aloud", "orbit-app:silent"):
             settings().setValue("aloud", "1" if message.endswith("aloud") else "0")
+        elif found := BOX_FILE.fullmatch(message):
+            QDesktopServices.openUrl(QUrl(found[1]))
         elif message in ("orbit-app:fold", "orbit-app:quit", "orbit-app:wide", "orbit-app:narrow"):
             self.asked.emit(message.removeprefix("orbit-app:"))
 

@@ -43,7 +43,11 @@ const NAMES=['scout','builder','breaker'];
 const RUNNING=['queued','planning','working','checking'];
 const stOf=j=>!j?'off':RUNNING.includes(j.state)?'work':j.state==='question'||j.state==='waiting_for_you'?'need':j.state==='done'?'done':j.state==='failed'?'bad':'off';
 /* Keeps the newer of what it has and what just arrived. */
-function take(j){const old=jobs.get(j.id);if(old&&old.seq>j.seq)return old;jobs.set(j.id,j);if(old&&old.state!==j.state&&['done','failed','question','waiting_for_you'].includes(j.state))readOut(j.say);return j}
+function take(j){const old=jobs.get(j.id);if(old&&old.seq>j.seq)return old;jobs.set(j.id,j);if(old&&old.state!==j.state&&['done','failed','question','waiting_for_you'].includes(j.state))readOut(j.say);
+  /* A file you asked to be taken to opens by itself, in the app, once. */
+  const to=P.has('app')&&old&&old.state!=='done'&&j.state==='done'&&j.say.startsWith('Opening it in Box.')&&/https:\/\/app\.box\.com\/file\/\d+/.exec(JSON.stringify([j.say,j.messages]));
+  if(to)console.log('orbit-app:open:'+to[0]);
+  return j}
 const job=()=>rp?rp.job:jobs.get(cur)||null;
 const newest=()=>[...jobs.values()].reverse();
 /* The team as the settings have it, asleep, for when no job is on screen. */

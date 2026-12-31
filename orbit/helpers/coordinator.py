@@ -370,7 +370,7 @@ class Swarm:
                 language=move.language,
             )
             return (_spec("judge", 1, job.round + 1, brief),)
-        if move.action in ("files", "note"):
+        if move.action in ("files", "note", "saved"):
             return self._box(job, move)
         if move.action == "build":
             return await self._start(job, move, facts)
@@ -565,7 +565,7 @@ class Swarm:
             return _unanswered(OWNER_ONLY)
         if not self.box:
             return _unanswered("Box is not connected.")
-        files = "read"
+        files = "saved" if move.action == "saved" else "read"
         if move.action == "note":
             body = move.note_body.strip()[:4000]
             if not body:
