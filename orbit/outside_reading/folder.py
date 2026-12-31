@@ -154,7 +154,10 @@ def work(plan: dict[str, Any]) -> dict[str, Any]:
                 continue
             if plan["months"] and month not in plan["months"]:
                 continue
-            group = {"month": month, "file": name, "all": "all", "row": f"{name}:{place}"}[per]
+            # Files that differ only by numbers, such as sales-north-02 and -03, are one name.
+            kind = " ".join(re.findall(r"[^\W\d_]+", name.rsplit(".", 1)[0])).lower() or name
+            keys = {"month": month, "file": name, "name": kind, "all": "all"}
+            group = keys.get(per, f"{name}:{place}")
             groups.setdefault(group, []).append(number)
             took += 1
         rows_used += took
@@ -183,7 +186,9 @@ def work(plan: dict[str, Any]) -> dict[str, Any]:
                 missing.append(label)
             year, month = (year + 1, 1) if month == 12 else (year, month + 1)
         missing += [m for m in plan["months"] if m not in totals and not first <= m <= last]
-    shown = list(totals.items()) if per in ("month", "file") and len(totals) <= GROUPS else []
+    shown = (
+        list(totals.items()) if per in ("month", "file", "name") and len(totals) <= GROUPS else []
+    )
     return {
         "result": None if result is None else round(result, 2),
         "groups": [[label, round(total, 2)] for label, total in shown],

@@ -34,6 +34,8 @@ not when a short plain reply will do.
 skills: the owner wants a skill, an ability or a better way of doing something found and tried, or
 asks which would help them. Give query, a few search words (empty if they want what suits them);
 sample, one small task to try a skill on; and kind, page if that task makes something to look at.
+A drawing, a design or an animation is always kind page. A page runs no scripts, so it moves only
+with CSS or SVG: put that in the sample and search for what helps with it.
 pr: the owner asks for a change to a repository on GitHub that they name. Give repo as they wrote
 it, path, the file to change, and change. A pull request is opened only after they say Yes; it is
 never merged. If they named no repository or you cannot tell which file, ask.

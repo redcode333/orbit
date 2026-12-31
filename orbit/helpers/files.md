@@ -5,7 +5,9 @@ the sum: say what to work out, and plain code works it out from every file.
 value_columns: the column that holds the number asked about. If different files name it
 differently, give every such name. date_columns: the column or columns that say when.
 per: how rows are grouped before anything else is done. "month" adds up each month, "file" adds up
-each file, "row" takes every row by itself, "all" adds up everything.
+each file, "name" adds up together the files whose names differ only in numbers or dates, "row"
+takes every row by itself, "all" adds up everything. When what is asked about, such as a region or a
+shop, is in the file names and not in a column, use "name": with most or least it says which.
 operation: what to take across those groups: total, average, least, most or count (of rows).
 "Average monthly sales" is per month, operation average. "Total sales" is per all, operation total.
 months: only if the owner asked for certain months, as YYYY-MM. Otherwise empty.

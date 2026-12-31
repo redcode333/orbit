@@ -35,7 +35,7 @@ class Sum(BaseModel):
     label: str
     value_columns: list[str]
     date_columns: list[str]
-    per: Literal["month", "file", "row", "all"]
+    per: Literal["month", "file", "name", "row", "all"]
     operation: Literal["total", "average", "least", "most", "count"]
     months: list[str]
     reply: str
@@ -65,7 +65,13 @@ def number(value: float) -> str:
 
 def told(plan: Sum, worked: Worked, left: list[tuple[str, str]], files: int) -> str:
     """The answer, then which files it rests on. Every figure here came from plain code."""
-    lines = [f"{plan.label.strip()[:80]}: {number(worked.result or 0)}"]
+    first = number(worked.result or 0)
+    if plan.per == "name" and plan.operation in ("most", "least"):
+        found = [name for name, total in worked.groups if total == worked.result]
+        first = f"{' and '.join(found)}, {first}" if found else first
+    lines = [f"{plan.label.strip()[:80]}: {first}"]
+    if plan.per == "name":
+        lines += [f"- {name}: {number(total)}" for name, total in worked.groups]
     over = ""
     if plan.per == "month":
         months = [label for label, _ in worked.groups]

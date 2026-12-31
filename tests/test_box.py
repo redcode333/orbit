@@ -171,3 +171,20 @@ async def test_dates_are_read_day_first(world: World) -> None:
     text = (await world.finish("total by month")).summary or ""
     assert f"{LABEL}: 7" in text and "(2026-01 to 2026-11)" in text
     assert "2 rows had a date I could not read" in text
+
+
+async def test_a_region_held_in_the_file_name_is_named(world: World) -> None:
+    north = b"date,amount\n2026-01-02,10\n"
+    fill(
+        world.box,
+        [
+            ("sales-north-2026-01.csv", north),
+            ("sales-north-2026-02.csv", b"date,amount\n2026-02-02,15\n"),
+            ("sales-east-2026-01.csv", b"date,amount\n2026-01-02,20\n"),
+        ],
+    )
+    world.script.sum = plan(per="name", operation="most", label="Best region")
+    job = await world.finish("which region sold the most")
+    assert job.state == JobState.DONE, job.why
+    assert "Best region: sales north, 25" in (job.summary or "")
+    assert "- sales east: 20" in (job.summary or "")
