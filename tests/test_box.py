@@ -110,6 +110,7 @@ async def test_a_report_is_written_only_after_yes(world: World) -> None:
     assert not any(p == "/upload/files/content" for _, p in world.box.calls)
     shown = view(world.engine.job_events(job_id), public=False)
     assert shown["mail"]["to"] == "boss@example.com" and "20" in shown["mail"]["body"]
+    assert write.content in shown["say"] and "Orbit/Reports" in shown["say"]
     assert await world.engine.yes(job_id)
     assert not await world.engine.yes(job_id)
     assert [p for _, p in world.box.calls].count("/upload/files/content") == 1

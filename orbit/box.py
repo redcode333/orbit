@@ -65,7 +65,8 @@ class Box:
             found += [self._file(e) for e in inside if e["type"] == "file"]
         if len(found) > MOST_FILES:
             raise BoxError(f"there are more than {MOST_FILES} files in {ROOT}")
-        return sorted(found, key=lambda f: (f.name, f.id))
+        # Of two that are the same, the one with the shorter name is taken as the original.
+        return sorted(found, key=lambda f: (len(f.name), f.name, f.id))
 
     async def download(self, files: Sequence[BoxFile]) -> list[bytes]:
         """Only ever given what `files` listed, so nothing outside Orbit is asked for."""

@@ -237,7 +237,8 @@ class _View:
                 self.post(ORBIT, said or "Done.", self.text(detail))
             case "waiting_for_you":
                 said, detail = answered(str(data.get("summary") or ""), self.ranking)
-                self.say = "Ready." if self.public else "Waiting for your Yes or No."
+                # What would be written is read where the Yes button is.
+                self.say = "Ready." if self.public else said or "Waiting for your Yes or No."
                 self.post(ORBIT, self.text(said) or "Ready.", self.text(detail), face="need")
             case "failed":
                 said, detail = failed(str(data.get("why") or ""), self.ranking)
