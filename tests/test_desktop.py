@@ -87,3 +87,19 @@ def test_the_app_logo_is_drawn_from_the_panels_own_shapes() -> None:
     assert len(shapes) == 5  # shade, two eyes, mouth, ring
     for shape in shapes:
         assert shape in panel
+
+
+def test_where_a_press_on_the_panel_moves_resizes_or_is_left_to_the_page() -> None:
+    from PySide6.QtCore import Qt
+
+    from desktop.island import zone
+
+    def at(x: int, y: int) -> object:
+        return zone(x, y, 400, 700, header_end=120)
+
+    assert at(60, 24) == "move"  # the name in the header
+    assert at(200, 24) == ""  # the header's buttons
+    assert at(60, 300) == ""  # the page
+    assert at(2, 300) == Qt.Edge.LeftEdge
+    assert at(398, 698) == Qt.Edge.RightEdge | Qt.Edge.BottomEdge
+    assert at(200, 1) == Qt.Edge.TopEdge

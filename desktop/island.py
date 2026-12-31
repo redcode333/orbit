@@ -1,7 +1,8 @@
-"""The pill at the top of the screen, the panel it grows into, and the movement between them.
+"""The pill at the top of the screen and the panel that drops down out of it.
 
-The growing is a plain rounded shape painted in the panel's own colour, so it stays smooth; the
-panel fades in once the shape has arrived.
+The panel is put in its full size at once and uncovered from the pill outwards, so what is in it
+never reflows while it moves. It has no frame of its own: it is moved by the empty part of its
+header and resized by its very edge.
 """
 
 import ctypes
@@ -14,35 +15,38 @@ from PySide6.QtCore import (
     QEvent,
     QObject,
     QPoint,
-    QPropertyAnimation,
     QRect,
     QRectF,
     QSettings,
+    QSize,
     Qt,
     QTimer,
     QVariantAnimation,
 )
 from PySide6.QtGui import (
     QColor,
+    QCursor,
     QEnterEvent,
     QFont,
     QGuiApplication,
     QMouseEvent,
     QPainter,
+    QPainterPath,
     QPaintEvent,
-    QResizeEvent,
+    QRegion,
 )
-from PySide6.QtWidgets import QHBoxLayout, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QPushButton, QVBoxLayout, QWidget
 
 from desktop.art import icon, planet
 
 NAVY = QColor("#211d49")
-RADIUS = 22.0
 PILL_HEIGHT = 48
 NARROW, WIDE = 132, 186
-OPEN_MS, FOLD_MS, FADE_MS = 380, 260, 130
-# Around the panel: what is grabbed to resize it.
+OPEN_MS, FOLD_MS = 420, 260
+# How near the edge of the panel the mouse must be to resize it, and how tall its header is.
 EDGE = 6
+HEADER = 48
+CORNER = 18.0
 SMALLEST = (340, 480)
 BUTTON = """
 QPushButton { background: transparent; color: #c9c6ef; border: 0; border-radius: 12px;
@@ -104,6 +108,12 @@ class Pill(QWidget):
         self._moon = QTimer(self)
         self._moon.timeout.connect(self.update)
         self._moon.start(40)
+
+    def rest_at(self, middle: QPoint) -> None:
+        self.middle = middle
+        self._width(NARROW)
+        self.middle = QPoint(self.x() + self.width() // 2, self.y())
+        settings().setValue("pill", self.middle)
 
     def _width(self, width: int) -> None:
         box = QRect(self.middle.x() - width // 2, self.middle.y(), width, PILL_HEIGHT)
@@ -170,37 +180,35 @@ class Pill(QWidget):
             self.clicked()
 
 
-class Bar(QWidget):
-    """The strip above the panel: drag it to move the window."""
+def zone(x: float, y: float, width: int, height: int, header_end: float) -> Qt.Edge | str:
+    """What a press at this place on the panel does: resize by these edges, "move", or "" for the
+    page's own business. `header_end` is where the header's buttons begin."""
+    edges = Qt.Edge(0)
+    if x <= EDGE:
+        edges |= Qt.Edge.LeftEdge
+    if x >= width - EDGE:
+        edges |= Qt.Edge.RightEdge
+    if y <= EDGE:
+        edges |= Qt.Edge.TopEdge
+    if y >= height - EDGE:
+        edges |= Qt.Edge.BottomEdge
+    if edges:
+        return edges
+    return "move" if y <= HEADER and x < header_end else ""
 
-    def __init__(self, parent: QWidget) -> None:
-        super().__init__(parent)
-        self.setFixedHeight(22)
-        self.setCursor(Qt.CursorShape.SizeAllCursor)
-        row = QHBoxLayout(self)
-        row.setContentsMargins(8, 0, 0, 0)
-        row.addStretch()
-        self.fold = button(self, "\u2013", "Fold back to the top")
-        self.close_app = button(self, "\u00d7", "Close Orbit")
-        self.close_app.clicked.connect(QGuiApplication.quit)
-        for part in (self.fold, self.close_app):
-            row.addWidget(part)
 
-    def paintEvent(self, event: QPaintEvent) -> None:
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor("#4b4491"))
-        painter.drawRoundedRect(QRectF(self.width() / 2 - 22, 8, 44, 5), 2.5, 2.5)
-        painter.end()
-
-    def mousePressEvent(self, event: QMouseEvent) -> None:
-        if event.button() == Qt.MouseButton.LeftButton:
-            self.window().windowHandle().startSystemMove()
+def cursor_for(edges: Qt.Edge) -> Qt.CursorShape:
+    left, right = bool(edges & Qt.Edge.LeftEdge), bool(edges & Qt.Edge.RightEdge)
+    high, low = bool(edges & Qt.Edge.TopEdge), bool(edges & Qt.Edge.BottomEdge)
+    if (left and low) or (right and high):
+        return Qt.CursorShape.SizeBDiagCursor
+    if (right and low) or (left and high):
+        return Qt.CursorShape.SizeFDiagCursor
+    return Qt.CursorShape.SizeHorCursor if left or right else Qt.CursorShape.SizeVerCursor
 
 
 class Frame(QWidget):
-    """The open panel: moved by its top strip, resized by any edge or corner."""
+    """The open panel. The page fills it to the edge."""
 
     def __init__(self, view: QWidget) -> None:
         super().__init__()
@@ -210,133 +218,72 @@ class Frame(QWidget):
         self.setWindowIcon(icon())
         self.setStyleSheet(f"Frame {{ background: {NAVY.name()}; }}")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
-        self.setMouseTracking(True)
         self.setMinimumSize(*SMALLEST)
-        self.bar = Bar(self)
         self.view = view
+        # Where the header's buttons begin, as the page last said.
+        self.header_end = 120.0
+        self._pointing = False
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(EDGE, EDGE, EDGE, EDGE)
-        layout.setSpacing(0)
-        layout.addWidget(self.bar)
-        layout.addWidget(view, 1)
-        _round_corners(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(view)
+        _soft_corners(self)
+        app = QGuiApplication.instance()
+        assert app is not None
+        app.installEventFilter(self)
+
+    def size_wanted(self) -> tuple[int, int]:
+        saved = settings().value("size")
+        if isinstance(saved, QSize):
+            return saved.width(), saved.height()
+        room = QGuiApplication.primaryScreen().availableGeometry().height()
+        return 400, min(720, room - 40)
 
     def place(self, under: QRect) -> QRect:
-        """Where the panel was last left, or else just under the pill."""
-        saved = settings().value("panel")
-        if isinstance(saved, QRect):
-            return on_screen(saved)
-        room = QGuiApplication.primaryScreen().availableGeometry().height()
-        box = QRect(under.center().x() - 210, under.top(), 420, min(760, room - 40))
-        return on_screen(box)
+        """Hanging from where the pill is, at the size it was last left."""
+        width, height = self.size_wanted()
+        return on_screen(QRect(under.center().x() - width // 2, under.top(), width, height))
 
     def remember(self) -> None:
-        settings().setValue("panel", self.geometry())
+        settings().setValue("size", self.size())
 
-    def _edges(self, at: QPoint) -> Qt.Edge:
-        edges = Qt.Edge(0)
-        if at.x() <= EDGE * 2:
-            edges |= Qt.Edge.LeftEdge
-        if at.x() >= self.width() - EDGE * 2:
-            edges |= Qt.Edge.RightEdge
-        if at.y() >= self.height() - EDGE * 2:
-            edges |= Qt.Edge.BottomEdge
-        if at.y() <= EDGE:
-            edges |= Qt.Edge.TopEdge
-        return edges
+    def _point(self, shape: Qt.CursorShape | None) -> None:
+        if self._pointing:
+            QGuiApplication.restoreOverrideCursor()
+        if shape is not None:
+            QGuiApplication.setOverrideCursor(QCursor(shape))
+        self._pointing = shape is not None
 
-    def mouseMoveEvent(self, event: QMouseEvent) -> None:
-        edges = self._edges(event.position().toPoint())
-        left, right = bool(edges & Qt.Edge.LeftEdge), bool(edges & Qt.Edge.RightEdge)
-        low, high = bool(edges & Qt.Edge.BottomEdge), bool(edges & Qt.Edge.TopEdge)
-        if (left and low) or (right and high):
-            shape = Qt.CursorShape.SizeBDiagCursor
-        elif (right and low) or (left and high):
-            shape = Qt.CursorShape.SizeFDiagCursor
-        elif left or right:
-            shape = Qt.CursorShape.SizeHorCursor
-        elif low or high:
-            shape = Qt.CursorShape.SizeVerCursor
-        else:
-            shape = Qt.CursorShape.ArrowCursor
-        self.setCursor(shape)
-
-    def mousePressEvent(self, event: QMouseEvent) -> None:
-        edges = self._edges(event.position().toPoint())
-        if event.button() == Qt.MouseButton.LeftButton and edges:
-            self.windowHandle().startSystemResize(edges)
-
-    def resizeEvent(self, event: QResizeEvent) -> None:
-        self.update()
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        # The page covers the whole panel, so its mouse events are looked at on their way in.
+        kind = event.type()
+        if not isinstance(watched, QWidget) or watched.window() is not self:
+            return False
+        if kind == QEvent.Type.Leave and watched is self:
+            self._point(None)
+        if not isinstance(event, QMouseEvent) or event.buttons() & Qt.MouseButton.RightButton:
+            return False
+        at = self.mapFromGlobal(event.globalPosition().toPoint())
+        found = zone(at.x(), at.y(), self.width(), self.height(), self.header_end)
+        if kind == QEvent.Type.MouseMove and not event.buttons():
+            self._point(cursor_for(found) if isinstance(found, Qt.Edge) else None)
+        if kind != QEvent.Type.MouseButtonPress or event.button() != Qt.MouseButton.LeftButton:
+            return False
+        if isinstance(found, Qt.Edge):
+            self.windowHandle().startSystemResize(found)
+            return True
+        if found == "move":
+            self.windowHandle().startSystemMove()
+            return True
+        return False
 
 
-def _round_corners(window: QWidget) -> None:
+def _soft_corners(window: QWidget) -> None:
     if sys.platform == "win32":
-        # DWMWA_WINDOW_CORNER_PREFERENCE = round. Older Windows ignores it.
-        wish = ctypes.c_int(2)
+        # Round corners, and a quiet edge in the panel's own colour. Older Windows ignores both.
         handle = ctypes.c_void_p(int(window.winId()))
-        ctypes.windll.dwmapi.DwmSetWindowAttribute(handle, 33, ctypes.byref(wish), 4)
-
-
-class Morph(QWidget):
-    """A shape that grows from the pill to the panel, or shrinks back. Clicks pass through."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.setWindowFlags(
-            Qt.WindowType.FramelessWindowHint
-            | Qt.WindowType.WindowStaysOnTopHint
-            | Qt.WindowType.WindowTransparentForInput
-            | Qt.WindowType.WindowDoesNotAcceptFocus
-            | Qt.WindowType.Tool
-        )
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
-        self.shape_now = QRectF()
-        self._small = QRectF()
-        self._big = QRectF()
-        self.run = QVariantAnimation(self)
-        self.run.valueChanged.connect(self._step)
-
-    def go(self, start: QRect, end: QRect, opening: bool) -> None:
-        room = start.united(end).adjusted(-40, -40, 40, 40)
-        self.setGeometry(room)
-        origin = room.topLeft()
-        first, last = QRectF(start.translated(-origin)), QRectF(end.translated(-origin))
-        self._small, self._big = (first, last) if opening else (last, first)
-        curve = QEasingCurve(QEasingCurve.Type.OutBack if opening else QEasingCurve.Type.InOutCubic)
-        curve.setOvershoot(0.9)
-        self.run.stop()
-        self.run.setDuration(OPEN_MS if opening else FOLD_MS)
-        self.run.setEasingCurve(curve)
-        self.run.setStartValue(0.0 if opening else 1.0)
-        self.run.setEndValue(1.0 if opening else 0.0)
-        self._step(0.0 if opening else 1.0)
-        self.show()
-        self.run.start()
-
-    def _step(self, part: float) -> None:
-        a, b = self._small, self._big
-
-        def mix(x: float, y: float) -> float:
-            return x + (y - x) * part
-
-        self.shape_now = QRectF(
-            mix(a.x(), b.x()),
-            mix(a.y(), b.y()),
-            mix(a.width(), b.width()),
-            mix(a.height(), b.height()),
-        )
-        self.update()
-
-    def paintEvent(self, event: QPaintEvent) -> None:
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(NAVY)
-        round_ = max(RADIUS, min(self.shape_now.height() / 2, PILL_HEIGHT / 2))
-        painter.drawRoundedRect(self.shape_now, round_, round_)
-        painter.end()
+        for attribute, value in ((33, 2), (34, 0x00622C31)):
+            wish = ctypes.c_int(value)
+            ctypes.windll.dwmapi.DwmSetWindowAttribute(handle, attribute, ctypes.byref(wish), 4)
 
 
 class Island(QObject):
@@ -346,19 +293,18 @@ class Island(QObject):
         super().__init__()
         self.pill = Pill()
         self.frame = Frame(view)
-        self.morph = Morph()
         self.open = False
-        self._fade = QPropertyAnimation(self.frame, b"windowOpacity", self)
-        self._fade.setDuration(FADE_MS)
+        self.shape = QRectF()
+        self._pill = QRectF()
+        self.run = QVariantAnimation(self)
+        self.run.valueChanged.connect(self._step)
+        self.run.finished.connect(self._arrived)
         self.pill.clicked = self.unfold
-        self.frame.bar.fold.clicked.connect(self.fold)
-        self.morph.run.finished.connect(self._arrived)
-        self._fade.finished.connect(self._faded)
         self.pill.show()
 
     def busy(self) -> bool:
-        running = QAbstractAnimation.State.Running
-        return self.morph.run.state() == running or self._fade.state() == running
+        running = self.run.state() == QAbstractAnimation.State.Running
+        return running or (self.open and not self.frame.mask().isEmpty())
 
     def unfold(self) -> None:
         if self.open:
@@ -369,44 +315,58 @@ class Island(QObject):
         self.open = True
         start = self.pill.geometry()
         target = self.frame.place(start)
-        self._fade.stop()
         self.frame.setGeometry(target)
-        self.morph.go(start, target, opening=True)
+        self._move(start.translated(-target.topLeft()), opening=True)
+        self.frame.show()
+        self.frame.raise_()
+        self.frame.activateWindow()
         self.pill.hide()
+        # Putting the panel on screen takes a moment, which would swallow the start of the movement.
+        QTimer.singleShot(60, self.run.start)
 
     def fold(self) -> None:
         if not self.open or self.busy():
             return
         self.open = False
         self.frame.remember()
-        # The shape goes in behind the panel, then the panel fades away over it.
+        # The pill goes to where the panel is now, so that it drops down from there next time.
         box = self.frame.geometry()
-        self.morph.go(box, box, opening=True)
-        self.morph.run.stop()
-        self.morph.shape_now = QRectF(box.translated(-self.morph.pos()))
-        self.frame.raise_()
-        self._fade_to(0.0)
+        self.pill.rest_at(QPoint(box.center().x(), box.top()))
+        self._move(self.pill.geometry().translated(-box.topLeft()), opening=False)
 
-    def _fade_to(self, opacity: float) -> None:
-        self._fade.stop()
-        self._fade.setStartValue(self.frame.windowOpacity())
-        self._fade.setEndValue(opacity)
-        self._fade.start()
+    def _move(self, pill: QRect, opening: bool) -> None:
+        self._pill = QRectF(pill)
+        self.run.stop()
+        self.run.setDuration(OPEN_MS if opening else FOLD_MS)
+        curve = QEasingCurve.Type.OutCubic if opening else QEasingCurve.Type.InOutCubic
+        self.run.setEasingCurve(QEasingCurve(curve))
+        self.run.setStartValue(0.0 if opening else 1.0)
+        self.run.setEndValue(1.0 if opening else 0.0)
+        self._step(0.0 if opening else 1.0)
+        if not opening:
+            self.run.start()
+
+    def _step(self, part: float) -> None:
+        a, b = self._pill, QRectF(self.frame.rect())
+
+        def mix(x: float, y: float) -> float:
+            return x + (y - x) * part
+
+        self.shape = QRectF(
+            mix(a.x(), b.x()),
+            mix(a.y(), b.y()),
+            mix(a.width(), b.width()),
+            mix(a.height(), b.height()),
+        )
+        corner = mix(PILL_HEIGHT / 2, CORNER)
+        path = QPainterPath()
+        path.addRoundedRect(self.shape, corner, corner)
+        self.frame.setMask(QRegion(path.toFillPolygon().toPolygon()))
 
     def _arrived(self) -> None:
         if self.open:
-            self.frame.setWindowOpacity(0.0)
-            self.frame.show()
-            self.frame.raise_()
-            self.frame.activateWindow()
-            self._fade_to(1.0)
-        else:
-            self.morph.hide()
-            self.pill.show()
-
-    def _faded(self) -> None:
-        if self.open:
-            self.morph.hide()
+            self.frame.clearMask()
         else:
             self.frame.hide()
-            self.morph.go(self.frame.geometry(), self.pill.geometry(), opening=False)
+            self.frame.clearMask()
+            self.pill.show()

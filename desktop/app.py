@@ -102,10 +102,23 @@ def signed_in(address: str) -> tuple[Client, dict[str, str]] | None:
 class Page(QWebEnginePage):
     """Only the Orbit site is shown here. Mail and other links open in their usual programs."""
 
+    asked = Signal(str)
+
     def __init__(self, profile: QWebEngineProfile, address: str, parent: QObject) -> None:
         super().__init__(profile, parent)
         self._home = QUrl(address)
         self.permissionRequested.connect(self._asked)
+
+    def javaScriptConsoleMessage(
+        self,
+        level: QWebEnginePage.JavaScriptConsoleMessageLevel,
+        message: str,
+        lineNumber: int,
+        sourceID: str,
+    ) -> None:
+        # How the panel's fold and close buttons reach the window. Only our page is loaded here.
+        if message in ("orbit-app:fold", "orbit-app:quit"):
+            self.asked.emit(message.removeprefix("orbit-app:"))
 
     def _ours(self, url: QUrl) -> bool:
         home = self._home
@@ -143,7 +156,8 @@ class Panel(QWebEngineView):
             store.setCookie(cookie, QUrl(client.address))
         unasked = QWebEngineSettings.WebAttribute.PlaybackRequiresUserGesture
         self.profile.settings().setAttribute(unasked, False)
-        self.setPage(Page(self.profile, client.address, self))
+        self.orbit_page = Page(self.profile, client.address, self)
+        self.setPage(self.orbit_page)
         self.page().setBackgroundColor(QColor("#211d49"))
         self._ready = False
         self._talk_when_ready = False
@@ -269,16 +283,38 @@ class Orbit(QObject):
         self.client = client
         self.panel = Panel(client, cookies)
         self.island = Island(self.panel)
+        self.panel.orbit_page.asked.connect(self.ask_window)
         self.gesture = gesture.Gesture()
         self.trails: list[Trail] = []
         self.preview: Preview | None = None
+        self._ticks = 0
         self._timer = QTimer(self)
         self._timer.timeout.connect(self.tick)
         self._timer.start(15)
 
+    def ask_window(self, what: str) -> None:
+        if what == "quit":
+            QGuiApplication.quit()
+        else:
+            self.island.fold()
+
+    def header(self) -> None:
+        """Where the header's buttons begin, so that the empty part left of them moves the panel."""
+
+        def found(at: object) -> None:
+            if isinstance(at, int | float):
+                self.island.frame.header_end = at * self.panel.zoomFactor()
+
+        code = "document.querySelector('.seg')?.getBoundingClientRect().left"
+        self.panel.page().runJavaScript(code, 0, found)
+
     def tick(self) -> None:
         ctrl, shift, other = held()
         at = QCursor.pos()
+        if self.island.open and self.gesture.state == "idle":
+            self._ticks += 1
+            if self._ticks % 30 == 0:
+                self.header()
         found = self.gesture.step(ctrl, shift, other, (at.x(), at.y()), time.monotonic())
         self._draw(at)
         if isinstance(found, gesture.Tap):

@@ -82,10 +82,10 @@ signs in to your own Orbit with your owner key.
   panel's box to fix; press Enter.
 - **Shortcuts still work:** any other key pressed with Ctrl + Shift is left alone. If your computer
   switches keyboard language on Ctrl + Shift, a tap will do both.
-- **The planet** rests at the top of the screen. Click it and it opens into the panel; drag it to
-  move it. Point at it for minimise and close.
-- **The panel** moves by the strip at its top and resizes from any edge or corner. Both remember
-  where you left them.
+- **The planet** rests at the top of the screen. Click it and the panel drops down from it; drag
+  it to move it. Point at it for minimise and close.
+- **The panel** moves by the empty part of its header and resizes from any edge or corner. It
+  keeps its size, and the planet goes to where you left it.
 
 For an Orbit somewhere else, add `--address https://...`.
 
