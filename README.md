@@ -36,6 +36,22 @@ job without using any AI, and lets you run a few small ones a day.
 | **"Keep a note of this"** | It saves a note in your Box, after your Yes |
 | **Any question, spoken** | It answers under the bar at the top of the screen, and reads it aloud |
 
+## Add helpers, and Sprites come with them
+
+![Your team: one Scout, six Builders and three Breakers, with a sealed Sprite each](docs/images/team.jpg)
+
+You start with one Scout, one Builder and one Breaker. Press **+** in the panel to add more, up to six of
+each. Every Builder and Breaker works in a sealed Sprite of its own, so a bigger team means more Sprites,
+all at once. Scouts only search, so they need none.
+
+- **More Builders** try more ways of solving it, and plain code keeps the best one.
+- **More Breakers** look for faults from more sides.
+- Orbit uses only as many as the job needs. If every Sprite is busy, a job waits its turn.
+- Each helper has its own model, effort and number of tries.
+- When a helper is done, its Sprite is deleted. Only the golden one stays.
+
+The live site runs at most 12 copies at a time. You can change that in `orbit.toml`.
+
 ## How it evolves
 
 ![Build, attack, keep, start ahead](docs/images/loop.jpg)
@@ -58,7 +74,11 @@ rewrite its own code or train a model. [More on this](docs/ARCHITECTURE.md#how-i
 | <img src="docs/images/logos/github.svg" width="24" alt=""> | **GitHub** | Skills to try, and pull requests |
 | | **Tavily** | Web search |
 
-**Golden Sprite, fork, seal.** The golden Sprite is built once with Python, Node, a browser and a
+### The golden Sprite
+
+![Twelve sealed copies forked from one golden Sprite](docs/images/forks.jpg)
+
+The golden Sprite is built once with Python, Node, a browser and a
 watcher, then sealed and saved. Each piece of risky work gets a fork. Before it is used, the fork must
 try to reach the internet, name lookup, the Sprites API and the connectors, and fail. Twelve forks asked
 for at once were made, proven, used and deleted in 27 seconds.
