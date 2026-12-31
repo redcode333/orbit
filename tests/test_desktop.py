@@ -1,10 +1,12 @@
 """The Windows app's rules: what the two keys mean, what is cut out, and where the key may go."""
 
 import re
+import sys
 from pathlib import Path
 
 import pytest
 
+from desktop import startup
 from desktop.client import Refused, safe
 from desktop.gesture import Circle, Gesture, Tap
 
@@ -136,3 +138,14 @@ def test_a_greeting_is_left_out(heard: str, asked: str) -> None:
     from desktop.app import GREETING
 
     assert GREETING.sub("", heard) == asked
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows shortcuts")
+def test_the_shortcut_that_starts_orbit_with_windows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("APPDATA", str(tmp_path / "a folder's name"))
+    startup.with_windows(True, tmp_path / "orbit.ico")
+    assert startup.at_sign_in().stat().st_size > 0
+    startup.with_windows(False, tmp_path / "orbit.ico")
+    assert not startup.at_sign_in().exists()

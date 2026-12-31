@@ -23,6 +23,10 @@ class Refused(Exception):
     """Something to show the owner, in plain words."""
 
 
+class Unreachable(Refused):
+    """Nothing wrong with the key: there is no answer yet."""
+
+
 def safe(address: str) -> str:
     """The key is only ever sent over HTTPS, or to this computer."""
     address = address.strip().rstrip("/")
@@ -47,6 +51,15 @@ def saved_key() -> str:
 
 def save_key(key: str) -> None:
     keyring.set_password(SERVICE, NAME, key)
+
+
+def saved_address() -> str:
+    """Your Orbit's address, once you have signed in to it."""
+    return keyring.get_password(SERVICE, "address") or ""
+
+
+def save_address(address: str) -> None:
+    keyring.set_password(SERVICE, "address", address)
 
 
 class Client:
@@ -78,4 +91,4 @@ class Client:
         try:
             return httpx.post(self.address + path, json=body, headers=headers, timeout=seconds)
         except httpx.HTTPError:
-            raise Refused("I cannot reach Orbit. Check the internet connection.") from None
+            raise Unreachable("I cannot reach Orbit. Check the internet connection.") from None

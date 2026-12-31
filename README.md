@@ -75,8 +75,15 @@ signs in to your own Orbit with your owner key.
 2. `git clone https://github.com/redcode333/orbit` and `cd orbit`
 3. Start it: `uv run --managed-python --python 3.12 python -m desktop`
    The first start downloads what it needs, which takes a few minutes.
-4. Paste your owner key when asked. Windows Credential Manager keeps it. If your Orbit is on a
-   Sprite, `uv run python scripts/deploy.py key` copies the key to the clipboard.
+4. The first time, paste your Orbit's address and your owner key. Windows keeps both.
+   - On a Sprite of your own, after [Deploy](#deploy):
+     `uv run python scripts/deploy.py key` copies the key to the clipboard.
+   - On this computer only: `uv run orbit serve` writes the key to `.orbit-keys.json`, and the
+     address is `http://127.0.0.1:8377`.
+
+**After that you need no commands.** Orbit starts with Windows and waits at the top of the screen,
+so tap or hold Ctrl + Shift whenever you like. If you close it, open **Orbit** from the Start menu.
+Right-click the bar to stop it starting with Windows.
 
 - **Talk:** tap Ctrl + Shift. The words show in the bar as you say them, and are sent when you
   stop. A question is answered under the bar and read aloud; a job opens the panel. A write still
@@ -94,8 +101,6 @@ signs in to your own Orbit with your owner key.
   answered are kept on your Orbit; pictures are not.
 - **The panel** moves by the empty part of its header and resizes from any edge or corner. It
   keeps its size, and the bar goes to where you left it.
-
-For an Orbit somewhere else, add `--address https://...`.
 
 ## Run it
 

@@ -1,21 +1,38 @@
 """The panel page, the sign-in box, the fading line, and the preview before anything is sent."""
 
+import ctypes
 import json
 import re
+import subprocess
+import sys
 import threading
 import time
+from pathlib import Path
 
-from PySide6.QtCore import QObject, QPoint, QRect, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import (
+    QObject,
+    QPoint,
+    QPointF,
+    QRect,
+    QStandardPaths,
+    Qt,
+    QTimer,
+    QUrl,
+    Signal,
+)
 from PySide6.QtGui import (
+    QAction,
     QColor,
     QCursor,
     QDesktopServices,
     QGuiApplication,
+    QIcon,
     QImage,
     QKeyEvent,
     QPainter,
     QPaintEvent,
     QPen,
+    QPixmap,
     QScreen,
 )
 from PySide6.QtNetwork import QNetworkCookie
@@ -27,6 +44,7 @@ from PySide6.QtWebEngineCore import (
 )
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import (
+    QCheckBox,
     QDialog,
     QLabel,
     QLineEdit,
@@ -35,8 +53,18 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from desktop import gesture, picture
-from desktop.client import ADDRESS, Client, Refused, save_key, saved_key
+from desktop import gesture, picture, startup
+from desktop.art import icon
+from desktop.client import (
+    ADDRESS,
+    Client,
+    Refused,
+    Unreachable,
+    save_address,
+    save_key,
+    saved_address,
+    saved_key,
+)
 from desktop.island import Island, settings
 from desktop.keys import escape, held
 
@@ -54,28 +82,90 @@ QPushButton {
 QPushButton#main { background: #ffb648; color: #111214; border-color: #ffb648; }
 QPushButton#main:disabled { background: #6b7180; border-color: #6b7180; }
 """
+SIGN_IN_STYLE = """
+QLabel#title { font-size: 20px; font-weight: 600; }
+QLabel#soft { color: #9aa0ab; font-size: 12px; }
+QLabel#wrong { color: #ffb648; font-size: 12px; }
+QLineEdit {
+    background: #1a1c20; color: #ffffff; border: 1px solid #2b2e34; border-radius: 8px;
+    padding: 0 10px; min-height: 36px; font-size: 13px; selection-background-color: #ffb648; }
+QLineEdit:focus { border-color: #ffb648; }
+QCheckBox { color: #c3c6ce; font-size: 12px; spacing: 8px; }
+QCheckBox::indicator {
+    width: 14px; height: 14px; border: 1px solid #3a3e47; border-radius: 4px; }
+QCheckBox::indicator:checked {
+    background: #ffb648; border-color: #ffb648; image: url("TICK"); }
+QPushButton#main { min-height: 22px; border-radius: 8px; font-weight: 600; }
+"""
+# How long to wait for the internet when Orbit starts with Windows.
+TRIES_AT_START = 20
 
 
 class SignIn(QDialog):
-    """Asked once. The key is checked, then kept by Windows."""
+    """Asked once. The key is checked, then kept by Windows with the address."""
 
-    def __init__(self) -> None:
+    def __init__(self, address: str = ADDRESS) -> None:
         super().__init__()
-        self.setWindowTitle("Orbit: sign in")
-        self.setStyleSheet(STYLE)
+        self.setWindowTitle("Orbit")
+        tick = Path(__file__).with_name("tick.svg").as_posix()
+        self.setStyleSheet(STYLE + SIGN_IN_STYLE.replace("TICK", tick))
         self.client: Client | None = None
         self.cookies: dict[str, str] = {}
-        self.address = QLineEdit(ADDRESS)
+        mark = QLabel()
+        mark.setPixmap(icon().pixmap(48, 48))
+        title = QLabel("Sign in to Orbit")
+        title.setObjectName("title")
+        under = QLabel("Once. Windows keeps your key safe.")
+        under.setObjectName("soft")
+        self.address = QLineEdit(address)
         self.key = QLineEdit()
         self.key.setEchoMode(QLineEdit.EchoMode.Password)
-        self.said = QLabel("Paste your owner key. Windows keeps it for you.")
+        self.key.setPlaceholderText("Paste it here")
+        self.key.textChanged.connect(self.quieten)
+        show = QAction(eye(), "Show the key", self.key)
+        show.setToolTip("Show the key")
+        show.triggered.connect(self.peek)
+        self.key.addAction(show, QLineEdit.ActionPosition.TrailingPosition)
+        self.stay = QCheckBox("Start with Windows, so Ctrl + Shift always works")
+        self.stay.setChecked(True)
+        self.said = QLabel()
+        self.said.setObjectName("wrong")
+        self.said.setWordWrap(True)
+        self.said.hide()
         go = QPushButton("Sign in")
         go.setObjectName("main")
+        go.setDefault(True)
         go.clicked.connect(self.check)
         layout = QVBoxLayout(self)
-        for part in (QLabel("Orbit address"), self.address, self.said, self.key, go):
-            layout.addWidget(part)
-        self.resize(420, 180)
+        layout.setContentsMargins(32, 26, 32, 26)
+        layout.setSpacing(6)
+        for part in (mark, title, under):
+            layout.addWidget(part, alignment=Qt.AlignmentFlag.AlignHCenter)
+        layout.addSpacing(14)
+        for name, field in (("Owner key", self.key), ("Your Orbit's address", self.address)):
+            label = QLabel(name)
+            label.setObjectName("soft")
+            layout.addWidget(label)
+            layout.addWidget(field)
+            layout.addSpacing(8)
+        layout.addWidget(self.stay)
+        layout.addWidget(self.said)
+        layout.addSpacing(10)
+        layout.addWidget(go)
+        self.setFixedWidth(400)
+
+    def peek(self) -> None:
+        hidden = self.key.echoMode() == QLineEdit.EchoMode.Password
+        shown = QLineEdit.EchoMode.Normal if hidden else QLineEdit.EchoMode.Password
+        self.key.setEchoMode(shown)
+        self.quieten()
+
+    def quieten(self) -> None:
+        """A long key is a fine row of small dots, not a wall of big ones."""
+        dots = bool(self.key.text()) and self.key.echoMode() == QLineEdit.EchoMode.Password
+        self.key.setStyleSheet("font-size: 7px; letter-spacing: 1px;" if dots else "")
+        if dots:
+            self.key.setCursorPosition(0)
 
     def check(self) -> None:
         try:
@@ -83,23 +173,75 @@ class SignIn(QDialog):
             self.cookies = client.sign_in()
         except Refused as error:
             self.said.setText(str(error))
+            self.said.show()
+            self.adjustSize()
             return
         save_key(self.key.text().strip())
+        save_address(client.address)
         self.client = client
         self.accept()
 
 
-def signed_in(address: str) -> tuple[Client, dict[str, str]] | None:
+def signed_in(address: str = "") -> tuple[Client, dict[str, str]] | None:
+    address = address or saved_address() or ADDRESS
     if key := saved_key():
         client = Client(address, key)
-        try:
-            return client, client.sign_in()
-        except Refused:
-            pass
-    dialog = SignIn()
+        # When Windows has only just started, the internet may not be up yet.
+        for attempt in range(TRIES_AT_START):
+            try:
+                return client, client.sign_in()
+            except Unreachable:
+                time.sleep(3 if attempt + 1 < TRIES_AT_START else 0)
+            except Refused:
+                break
+    dialog = SignIn(address)
+    dark_title(dialog)
     if dialog.exec() != QDialog.DialogCode.Accepted or dialog.client is None:
         return None
+    remember_start(dialog.stay.isChecked())
     return dialog.client, dialog.cookies
+
+
+def eye() -> QIcon:
+    image = QPixmap(32, 32)
+    image.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(image)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(QPen(QColor("#9aa0ab"), 2.4))
+    painter.drawEllipse(QPointF(16, 16), 13, 8)
+    painter.setBrush(QColor("#9aa0ab"))
+    painter.drawEllipse(QPointF(16, 16), 3.5, 3.5)
+    painter.end()
+    return QIcon(image)
+
+
+def dark_title(window: QWidget) -> None:
+    """A black title bar to go with the rest, where Windows offers one."""
+    if sys.platform == "win32":
+        on = ctypes.c_int(1)
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(
+            int(window.winId()), 20, ctypes.byref(on), ctypes.sizeof(on)
+        )
+
+
+def app_icon() -> Path:
+    """The planet as a file, for the shortcuts."""
+    place = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation)
+    made = Path(place) / "orbit.ico"
+    made.parent.mkdir(parents=True, exist_ok=True)
+    icon().pixmap(256, 256).save(str(made), "ICO")  # pyright: ignore[reportCallIssue, reportArgumentType]
+    return made
+
+
+def remember_start(on: bool) -> None:
+    """Puts Orbit in the Start menu, and opens it with Windows if wanted."""
+    settings().setValue("startup", "1" if on else "0")
+    try:
+        picture_file = app_icon()
+        startup.shortcut(startup.menu(), picture_file)
+        startup.with_windows(on, picture_file)
+    except (OSError, subprocess.SubprocessError):
+        pass  # Orbit works without its shortcuts
 
 
 class Page(QWebEnginePage):
@@ -252,6 +394,12 @@ class Orbit(QObject):
         self.client = client
         self.panel = Panel(client, cookies)
         self.island = Island(self.panel)
+        menu = self.island.pill.menu
+        start = menu.addAction("Start with Windows")
+        start.setCheckable(True)
+        start.setChecked(settings().value("startup") == "1")
+        start.toggled.connect(remember_start)
+        menu.insertAction(menu.actions()[1], start)  # above "Close Orbit"
         self.panel.orbit_page.asked.connect(self.ask_window)
         self.island.dock_changed = self.dock
         self.panel.loadFinished.connect(self.loaded)
