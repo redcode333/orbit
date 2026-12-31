@@ -428,6 +428,7 @@ class Orbit(QObject):
         self.typing: Typing | None = None
         self.turn = 0
         self._began = False
+        self._esc = False
         self.island.opening = self.fresh
         self.answered.connect(self.show_answer)
         self._ticks = 0
@@ -599,8 +600,12 @@ class Orbit(QObject):
         if self._ticks % 15 == 0:
             self.look_and_listen()
             self.send_when_ready()
-        if (self.talking or self.island.pill.words) and escape():
+        esc = escape()
+        if esc and (self.talking or self.island.pill.words):
             self.cancel()
+        elif esc and not self._esc:
+            self.js("window.orbitHush?.()")  # it may still be talking after the bar has gone
+        self._esc = esc
         was = self.gesture.state
         # While listening or drawing, the mouse button is yours to hold. A typed key is a shortcut.
         if was in ("holding", "drawing") and other:

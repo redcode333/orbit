@@ -305,6 +305,7 @@ function voiceUi(){$('#mic').hidden=$('#loud').hidden=!me.voice||!!rp;$('#loud')
 let dropped=false;
 async function record(bar){
   if(taping){taping.stop();return}
+  hush();
   const said=document.body.dataset;dropped=false;note='';
   let stream;try{if(!me.voice)throw 0;stream=await navigator.mediaDevices.getUserMedia({audio:true})}catch{if(bar===true){said.voice='failed';return}note='I cannot use the microphone. Allow it in the browser.';return ui()}
   const rec=new MediaRecorder(stream),parts=[],limit=setTimeout(()=>rec.state==='recording'&&rec.stop(),60000);
@@ -334,16 +335,24 @@ async function record(bar){
     if(bar===true)note='';said.voice=bar===true?how:'';ui()};
   rec.start(900);taping=rec;said.voice='listening';said.heard='';note='Listening. Press the mic again to stop.';ui()}
 /* What the Windows app calls. */
-window.orbitListen=()=>{if(!taping)record(true)};
+window.orbitListen=()=>{hush();if(!taping)record(true)};
 window.orbitStop=()=>{taping&&taping.stop()};
-window.orbitCancel=()=>{dropped=true;taping&&taping.stop();document.body.dataset.voice=''};
+window.orbitCancel=()=>{hush();dropped=true;taping&&taping.stop();document.body.dataset.voice=''};
 window.orbitSay=text=>readOut(text);
+window.orbitHush=()=>hush();
 window.orbitFresh=()=>{if(rp)return;tuck();const busy=newest().find(x=>['work','need'].includes(stOf(x)));cur=busy?busy.id:'';draft=false;note='';ui()};
 window.orbitShow=id=>{before_.delete(id);cur=id;draft=false;note='';ui()};
+/* Whatever is being said can be cut off: one voice at a time, and none once you start to talk. */
+let speaking=null,said_=0;
+function hush(){said_++;if(speaking){speaking.pause();speaking=null}}
 async function readOut(text){
   if(!aloud||!me.voice||rp||!text||text.length>500)return;
+  hush();const mine=said_;
   try{const r=await fetch('/api/speak',{method:'POST',headers:{'X-Orbit':'1','Content-Type':'application/json'},body:JSON.stringify({text})});
-    if(!r.ok)return;const url=URL.createObjectURL(await r.blob()),sound=new Audio(url);sound.onended=()=>URL.revokeObjectURL(url);await sound.play()}catch{}}
+    if(!r.ok)return;const url=URL.createObjectURL(await r.blob());
+    if(mine!==said_)return URL.revokeObjectURL(url);
+    speaking=new Audio(url);speaking.onended=()=>URL.revokeObjectURL(url);await speaking.play()}catch{}}
+addEventListener('keydown',e=>{if(e.key==='Escape')hush()});
 $('#mic').onclick=()=>record(false);
 $('#loud').onclick=()=>{aloud=!aloud;try{localStorage.setItem('aloud',aloud?'1':'0')}catch{}if(P.has('app'))console.log(aloud?'orbit-app:aloud':'orbit-app:silent');note=aloud?'I will read short answers aloud.':'I will stay quiet.';ui()};
 $('#inf').onsubmit=async e=>{e.preventDefault();try{await api('POST','/api/login',{key:$('#key').value});$('#key').value='';location.reload()}catch(err){$('#inm').textContent=err.message}};
