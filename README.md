@@ -3,8 +3,11 @@
 A personal helper that takes a request, sends a small team of AI helpers, tests their work and asks
 before keeping anything.
 
-This repository holds steps 1 to 4 of 7: the engine, the sealed copies, the brain, the memory and
-the swarm.
+**Live:** <https://orbit-live-caes3.sprites.app>. It is free to try, with a few jobs a day, and has a
+replay of one real run that uses no AI.
+
+This repository holds the engine, the sealed copies, the brain, the memory, the swarm, the front
+page and the panel.
 
 ## What works today
 
@@ -57,7 +60,10 @@ the swarm.
 - **A passing result is only as good as the contract.** Tests are written from it. A lighter model
   can write a rule narrower than you meant, so read the rules Orbit says it chose.
 - The Claude, OpenAI and OpenRouter adapters are **not tested live yet**.
-- No screen and no deployment. Visitors have separate memory in the code but no way in yet.
+- Voice, the Ctrl + Shift shortcut, circling things on screen, Box, GitHub and pull requests,
+  database moves and the Windows app are not built. The pages mark them "coming".
+- You cannot type to the team while a job is running. You can answer its questions and stop it.
+- A free Gemini key can run out in the middle of a job. The quota resets at midnight Pacific time.
 
 ## Run it
 
@@ -81,6 +87,37 @@ Pinecone cannot be reached, jobs still run and the screen says memory is off.
     uv run orbit settings builder --count 5                 # 1 to 6, the same for scout and breaker
     uv run orbit settings builder --count 3 --effort high
     uv run orbit settings --always-all on --daily-usd 5
+
+## The public site
+
+`orbit serve --hosted` serves the front page at `/` and the panel at `/panel`, and is meant for its
+own Sprite.
+
+- **The owner** presses the key button in the panel and pastes the owner key. It is sent once and
+  kept as a cookie that scripts cannot read. It is never part of an address.
+- **Visitors** need no key. Each has their own jobs and memory and sees nobody else's. They get one
+  helper of each kind and cannot change settings, forget memory or approve anything. By default:
+  3 jobs a day each, 9 a day per network address, 15 a day for all visitors, 1 at a time. The
+  limits, and those on request size and rate, are in `orbit.toml`.
+- **The replay** is `orbit/replay.json`: the events of one real job, unedited.
+
+### Deploy
+
+Set up running Orbit here first (below), so that `fly` is signed in and `SPRITES_TOKEN` is in the
+data folder. The connectors must admit the name `orbit-live`. Then commit and run:
+
+    uv run python scripts/deploy.py                 # creates the Sprite if needed, and deploys
+    uv run python scripts/deploy.py key             # copies the owner key to the clipboard
+    uv run python scripts/deploy.py replay JOB_ID   # keeps a finished live job as the replay
+
+No key or token is stored on the Sprite. The model, Pinecone and search are reached through Fly
+connectors. Sealed copies are made through three service grants, which let `orbit-live` run, fork
+and destroy only Sprites labelled `orbit-live-copy`. It cannot create a Sprite, so the golden one is
+built from your computer during a deploy. Its copies are named `lab2-orbit-live-...`, so a laptop
+and the live site never delete each other's.
+
+The Sprite sleeps when nobody is using it and wakes on the next visit. While a job is running it
+holds itself awake.
 
 ## Connectors
 
