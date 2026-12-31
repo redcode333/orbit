@@ -92,7 +92,7 @@ function ui(){
 function hello(){
   if(!ready)return'Connecting…';
   if(!me.owner&&!me.visitors)return'Sign in to use Orbit.';
-  if(draft)return me.owner?'Added. Your team wakes up when there is a job.':'One Scout, one Builder, one Breaker and Orbit.';
+  if(draft)return me.owner?'Your team. It wakes up when there is a job.':'One Scout, one Builder, one Breaker and Orbit.';
   if(!me.owner&&me.visitors)return me.left_today?`${me.left_today} free job${me.left_today>1?'s':''} left for you today.`:'No free jobs left today. The replay is free.';
   return'Tell Orbit what to do.'}
 function act(list){const a=$('#act'),key=list.map(x=>x[0]).join('|')+cur+(rp?'r':'');a.classList.toggle('on',!!list.length);if(a.dataset.k!==key){a.dataset.k=key;a.innerHTML='';list.forEach(([t,f])=>{const b=document.createElement('button');b.type='button';b.textContent=t;b.onclick=f;a.append(b)})}}
