@@ -28,16 +28,26 @@ from orbit.helpers.learner import Learner
 from orbit.helpers.scout import Scout
 from orbit.identity import owner_id
 from orbit.lab.connect import fly_lab
+from orbit.lab.golden import golden_name
+from orbit.lab.grants import GrantCloud
+from orbit.lab.lab import Lab
 from orbit.memory.local import LocalMemory
 from orbit.memory.memory import Memory
 from orbit.memory.off import Off
 from orbit.memory.pinecone import Pinecone
 from orbit.memory.record import Backend, MemoryDown
+from orbit.memory.scoped import ScopedMemory
 from orbit.models import Role
 from orbit.paths import data_dir, move_data
 from orbit.search import Tavily
+from orbit.site import SiteOptions, add_site, keep_awake_while_working
 
 PORT = 8377
+# The port the Sprite's public address leads to.
+HOSTED_PORT = 8080
+# The live site's copies have names of their own: "live" is never part of a laptop's owner id,
+# so neither side's clean-up can see the other's.
+LIVE_PREFIX = "lab2-orbit-live-"
 KEYS = ".orbit-keys.json"
 
 log = logging.getLogger("orbit")
@@ -76,9 +86,22 @@ async def _backend(
     return pinecone
 
 
+def live_prefix(owner: str) -> str:
+    return f"{LIVE_PREFIX}{owner}-"
+
+
+def hosted_lab(data: Path, limits: Limits, owner: str) -> Lab:
+    """Copies made with this Sprite's own grants. No token is read, because none is there."""
+    fewer = limits.hosted.model_dump()
+    limits = limits.model_copy(update=fewer)
+    prefix = live_prefix(owner)
+    cloud = GrantCloud(prefix, golden_name(prefix), data / "copies.json")
+    return Lab(cloud, limits, prefix)
+
+
 @asynccontextmanager
 async def running(
-    folder: Path, local_memory: bool, say: Callable[[str], None]
+    folder: Path, local_memory: bool, say: Callable[[str], None], hosted: bool = False
 ) -> AsyncGenerator[tuple[Engine, Brain, Memory]]:
     """Everything Orbit needs: the folder's orbit.toml, and the data folder's .env and database."""
     limits_file = folder / "orbit.toml"
@@ -100,14 +123,16 @@ async def running(
         how = f"through the {SEARCH} connector" if SEARCH in found else "keyless"
         say(f"search: Tavily, {how}")
         memory = Memory(await _backend(found, http, local_memory, say), owner)
-        lab = fly_lab(env, limits, owner)
+        lab = hosted_lab(data, limits, owner) if hosted else fly_lab(env, limits, owner)
+        scoped = ScopedMemory(memory)
         say("lab: checking the golden Sprite and forking spares")
         await lab.start()
         try:
-            board = Board(brain, memory)
+            board = Board(brain, scoped)
             engine = Engine(
                 database,
-                Swarm(brain, memory, keep=data / "jobs"),
+                # On a server nobody can open a folder, and its path is nobody's business.
+                Swarm(brain, scoped, keep=None if hosted else data / "jobs"),
                 {
                     Role.SCOUT: Scout(Tavily(http, connector=found.get(SEARCH, ""))),
                     Role.BUILDER: Builder(brain, board),
@@ -117,7 +142,7 @@ async def running(
                 limits,
                 lab,
                 brain,
-                Learner(brain, memory),
+                Learner(brain, scoped),
             )
             try:
                 yield engine, brain, memory
@@ -127,18 +152,36 @@ async def running(
             await lab.close()
 
 
-async def serve(folder: Path, port: int, local_memory: bool, say: Callable[[str], None]) -> None:
-    async with running(folder, local_memory, say) as (engine, brain, memory):
-        app = create_app(engine, owner_key(data_dir()), brain=brain, memory=memory)
+async def serve(
+    folder: Path, port: int, local_memory: bool, say: Callable[[str], None], hosted: bool = False
+) -> None:
+    async with running(folder, local_memory, say, hosted) as (engine, brain, memory):
+        key = owner_key(data_dir())
+        limits_file = folder / "orbit.toml"
+        limits = load_limits(limits_file) if limits_file.is_file() else Limits()
+        app = create_app(engine, key, brain=brain, memory=memory)
+        options = SiteOptions(visitors=hosted, public=hosted)
+        add_site(app, engine, key, limits, brain, memory, options)
+        host = "0.0.0.0" if hosted else "127.0.0.1"
         config = uvicorn.Config(
-            app, host="127.0.0.1", port=port, log_level="warning", timeout_graceful_shutdown=2
+            app,
+            host=host,
+            port=port,
+            log_level="warning",
+            timeout_graceful_shutdown=2,
+            server_header=False,
         )
         server = uvicorn.Server(config)
         # uvicorn would raise the signal again afterwards and cut the clean-up short.
         server.capture_signals = nullcontext  # type: ignore[method-assign]
         stop_on_signals(lambda: setattr(server, "should_exit", True))
-        say(f"Orbit is listening on http://127.0.0.1:{port}. Press Ctrl+C to stop.")
-        await server.serve()
+        say(f"Orbit is listening on http://{host}:{port}. Press Ctrl+C to stop.")
+        awake = asyncio.create_task(keep_awake_while_working(engine)) if hosted else None
+        try:
+            await server.serve()
+        finally:
+            if awake:
+                awake.cancel()
         say("stopping: deleting copies")
 
 

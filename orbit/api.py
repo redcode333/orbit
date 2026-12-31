@@ -1,10 +1,13 @@
-"""The HTTP API. Every route needs the owner key."""
+"""The HTTP API for the owner. Every route here needs the owner key.
+
+The web pages and what visitors may call are in `orbit.site`.
+"""
 
 import hmac
 from collections.abc import AsyncIterator
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -63,7 +66,8 @@ def create_app(
         if not hmac.compare_digest(authorization.encode("latin-1"), expected):
             raise HTTPException(401, "missing or wrong owner key")
 
-    app = FastAPI(dependencies=[Depends(owner)], docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    routes = APIRouter(dependencies=[Depends(owner)])
 
     @app.exception_handler(UnknownJob)
     async def unknown(request: Request, error: UnknownJob) -> JSONResponse:
@@ -75,36 +79,36 @@ def create_app(
 
     # Every route is async so that it runs on the event loop, where the database is used.
 
-    @app.post("/jobs", status_code=201)
+    @routes.post("/jobs", status_code=201)
     async def create(new: NewJob) -> JobView:
         return engine.submit(new.request)
 
-    @app.get("/jobs")
+    @routes.get("/jobs")
     async def every_job() -> list[JobView]:
         return engine.jobs()
 
-    @app.get("/jobs/{job_id}")
+    @routes.get("/jobs/{job_id}")
     async def one_job(job_id: str) -> JobView:
         return engine.job(job_id)
 
-    @app.post("/jobs/{job_id}/answer")
+    @routes.post("/jobs/{job_id}/answer")
     async def answer(job_id: str, new: NewAnswer) -> JobView:
         engine.answer(job_id, new.answer, new.task_id)
         return engine.job(job_id)
 
-    @app.post("/jobs/{job_id}/approve")
+    @routes.post("/jobs/{job_id}/approve")
     async def approve(job_id: str) -> Changed:
         return Changed(changed=engine.approve(job_id), job=engine.job(job_id))
 
-    @app.post("/jobs/{job_id}/reject")
+    @routes.post("/jobs/{job_id}/reject")
     async def reject(job_id: str) -> Changed:
         return Changed(changed=engine.reject(job_id), job=engine.job(job_id))
 
-    @app.post("/jobs/{job_id}/stop")
+    @routes.post("/jobs/{job_id}/stop")
     async def stop(job_id: str) -> Changed:
         return Changed(changed=await engine.stop(job_id), job=engine.job(job_id))
 
-    @app.get("/events")
+    @routes.get("/events")
     async def events(last_event_id: Annotated[str, Header()] = "0") -> StreamingResponse:
         if not (last_event_id.isascii() and last_event_id.isdigit()):
             raise HTTPException(400, "Last-Event-ID must be a whole number")
@@ -115,54 +119,59 @@ def create_app(
         )
 
     if brain:
-        _brain_routes(app, brain)
+        _brain_routes(routes, brain)
     if memory:
-        _memory_routes(app, memory)
+        _memory_routes(app, routes, memory)
+    app.include_router(routes)
     return app
 
 
-def _brain_routes(app: FastAPI, brain: Brain) -> None:
+async def change_settings(brain: Brain, who: Who, new: NewSettings) -> None:
+    old = brain.settings(who)
+    model = new.model or old.model
+    usable = {m.name: m for m in await brain.models() if m.usable}
+    if new.model and (model not in usable or not brain.provider.catalog.find(model)):
+        raise HTTPException(409, "that model cannot be used right now")
+    levels = usable[model].levels if model in usable else ()
+    effort = new.effort or brain.provider.catalog.level(model, old.effort)
+    if levels and effort not in levels:
+        raise HTTPException(422, f"{model} accepts only {', '.join(levels)}")
+    brain.save(who, model, effort, new.tries or old.tries)
+    if new.count:
+        if who == Who.ORBIT and new.count != 1:
+            raise HTTPException(422, "there is always exactly one Orbit")
+        brain.option(f"count:{who}", str(new.count))
+
+
+def _brain_routes(routes: APIRouter, brain: Brain) -> None:
     def current() -> dict[Who, RoleSettings]:
         return {who: brain.settings(who) for who in Who}
 
-    @app.get("/settings")
+    @routes.get("/settings")
     async def settings() -> dict[Who, RoleSettings]:
         return current()
 
-    @app.put("/settings/{who}")
+    @routes.put("/settings/{who}")
     async def change(who: Who, new: NewSettings) -> dict[Who, RoleSettings]:
-        old = brain.settings(who)
-        model = new.model or old.model
-        usable = {m.name: m for m in await brain.models() if m.usable}
-        if new.model and (model not in usable or not brain.provider.catalog.find(model)):
-            raise HTTPException(409, "that model cannot be used right now")
-        levels = usable[model].levels if model in usable else ()
-        effort = new.effort or brain.provider.catalog.level(model, old.effort)
-        if levels and effort not in levels:
-            raise HTTPException(422, f"{model} accepts only {', '.join(levels)}")
-        brain.save(who, model, effort, new.tries or old.tries)
-        if new.count:
-            if who == Who.ORBIT and new.count != 1:
-                raise HTTPException(422, "there is always exactly one Orbit")
-            brain.option(f"count:{who}", str(new.count))
+        await change_settings(brain, who, new)
         return current()
 
-    @app.get("/options")
+    @routes.get("/options")
     async def options() -> Options:
         return Options(always_all=brain.always_all(), daily_usd=brain.daily_limit())
 
-    @app.put("/options")
+    @routes.put("/options")
     async def change_options(new: Options) -> Options:
         brain.option("always_all", "1" if new.always_all else "0")
         brain.option("daily_limit", str(new.daily_usd))
         return await options()
 
-    @app.get("/models")
+    @routes.get("/models")
     async def models() -> list[ModelInfo]:
         return await brain.models()
 
 
-def _memory_routes(app: FastAPI, memory: Memory) -> None:
+def _memory_routes(app: FastAPI, routes: APIRouter, memory: Memory) -> None:
     @app.exception_handler(MemoryDown)
     async def down(request: Request, error: MemoryDown) -> JSONResponse:
         return JSONResponse({"detail": "memory is off: it cannot be reached"}, 503)
@@ -172,22 +181,22 @@ def _memory_routes(app: FastAPI, memory: Memory) -> None:
         return JSONResponse({"detail": str(error)}, 422)
 
     # Before the route for one kind, which would otherwise take "search" as a kind.
-    @app.get("/memory/search")
+    @routes.get("/memory/search")
     async def search(q: str) -> Recall:
         return await memory.recall(q, tuple(Kind))
 
-    @app.get("/memory/{kind}")
+    @routes.get("/memory/{kind}")
     async def every(kind: Kind) -> list[Record]:
         return await memory.every(kind)
 
-    @app.put("/memory/{kind}/{record_id}")
+    @routes.put("/memory/{kind}/{record_id}")
     async def correct(kind: Kind, record_id: str, new: NewText) -> Record:
         try:
             return await memory.correct(kind, record_id, new.text)
         except KeyError:
             raise HTTPException(404, "no such memory") from None
 
-    @app.delete("/memory/{kind}/{record_id}", status_code=204)
+    @routes.delete("/memory/{kind}/{record_id}", status_code=204)
     async def forget(kind: Kind, record_id: str) -> None:
         await memory.forget(kind, record_id)
 

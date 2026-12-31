@@ -8,7 +8,7 @@ from pathlib import Path
 
 import httpx
 
-from orbit.app import PORT, owner_key, serve
+from orbit.app import HOSTED_PORT, PORT, owner_key, serve
 from orbit.brain.companies import COMPANIES, choose
 from orbit.brain.provider import ProviderError
 from orbit.bridge.connect import gateway, listed
@@ -99,6 +99,9 @@ def main() -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     serving = commands.add_parser("serve", help="start Orbit")
     serving.add_argument("--local-memory", action="store_true", help="for tests: no Pinecone")
+    serving.add_argument(
+        "--hosted", action="store_true", help="on its own Sprite, open to visitors"
+    )
     asking = commands.add_parser("ask", help="send a job to a running Orbit and watch it")
     asking.add_argument("request")
     commands.add_parser("connectors", help="show which connectors work")
@@ -123,7 +126,8 @@ def main() -> None:
     )
     try:
         if args.command == "serve":
-            asyncio.run(serve(folder, args.port, args.local_memory, say))
+            port = HOSTED_PORT if args.hosted else args.port
+            asyncio.run(serve(folder, port, args.local_memory, say, args.hosted))
         elif args.command == "ask":
             url = f"http://127.0.0.1:{args.port}"
             asyncio.run(ask(url, owner_key(data), args.request, say, typed))
