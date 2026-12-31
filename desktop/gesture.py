@@ -1,12 +1,15 @@
 """What Ctrl + Shift means, worked out from what is held down. No window code, so it is testable.
 
-A tap of the two keys alone starts or stops talking. Holding them and moving the mouse draws;
-letting go hands over the line. Any other key or mouse button cancels, so shortcuts keep working.
+A tap of the two keys alone starts or stops talking. Holding them starts listening, and moving
+the mouse while they are held draws; letting go hands over the line.
+Any other key cancels, so shortcuts keep working.
 """
 
 from dataclasses import dataclass, field
 
 TAP_SECONDS = 0.4
+# Held this long, they mean listen. Shorter, so that a quick shortcut opens no microphone.
+HOLD_SECONDS = 0.3
 # The mouse may wobble this far during a tap.
 STILL = 12
 # A line smaller than this either way is not a circle round anything.
@@ -21,13 +24,18 @@ class Tap:
 
 
 @dataclass(frozen=True)
+class Hold:
+    pass
+
+
+@dataclass(frozen=True)
 class Circle:
     points: tuple[Point, ...]
 
 
 @dataclass
 class Gesture:
-    # idle: waiting. armed: both keys down. drawing: the mouse has moved.
+    # idle: waiting. armed: both keys down. holding: still down, listen. drawing: the mouse moved.
     # spent: nothing more can happen until both keys are up.
     state: str = "idle"
     since: float = 0.0
@@ -36,7 +44,7 @@ class Gesture:
 
     def step(
         self, ctrl: bool, shift: bool, other: bool, mouse: Point, now: float
-    ) -> Tap | Circle | None:
+    ) -> Tap | Hold | Circle | None:
         if self.state == "idle":
             if other and (ctrl or shift):
                 self.state = "spent"
@@ -53,17 +61,21 @@ class Gesture:
             return None
         if self.state == "armed":
             return self._armed(ctrl, shift, mouse, now)
+        if self.state == "holding":
+            return self._holding(ctrl, shift, mouse)
         return self._drawing(ctrl, shift, mouse)
 
-    def _armed(self, ctrl: bool, shift: bool, mouse: Point, now: float) -> Tap | None:
-        start = self.points[0]
-        moved = abs(mouse[0] - start[0]) > STILL or abs(mouse[1] - start[1]) > STILL
+    def _armed(self, ctrl: bool, shift: bool, mouse: Point, now: float) -> Tap | Hold | None:
+        moved = self._moved(mouse)
         if ctrl and shift:
             if self.released is not None:
                 self.state = "spent"  # let go of one and pressed it again
             elif moved:
                 self.state = "drawing"
                 self.points.append(mouse)
+            elif now - self.since >= HOLD_SECONDS:
+                self.state = "holding"
+                return Hold()
             return None
         if self.released is None:
             self.released = now
@@ -71,6 +83,19 @@ class Gesture:
             return None
         self.state = "idle"
         return Tap() if not moved and self.released - self.since <= TAP_SECONDS else None
+
+    def _moved(self, mouse: Point) -> bool:
+        start = self.points[0]
+        return abs(mouse[0] - start[0]) > STILL or abs(mouse[1] - start[1]) > STILL
+
+    def _holding(self, ctrl: bool, shift: bool, mouse: Point) -> None:
+        """Listening. Letting go changes nothing: what is said is sent when the talking stops."""
+        if ctrl and shift:
+            if self._moved(mouse):
+                self.state = "drawing"
+                self.points.append(mouse)
+        else:
+            self.state = "spent" if ctrl or shift else "idle"
 
     def _drawing(self, ctrl: bool, shift: bool, mouse: Point) -> Circle | None:
         if ctrl and shift:

@@ -98,3 +98,19 @@ html.app main.o>#tries{flex:1 1 auto;min-height:0;max-height:none}
 #chats .its{align-self:flex-start;background:var(--nv2);color:#fff;border:0;padding:7px 12px;border-radius:16px 16px 16px 4px;max-height:9.5em;overflow:hidden}
 #chats button.its{cursor:pointer}
 html.app main.o>#chats{flex:1 1 0;min-height:0;height:auto}
+/* A quieter header: name and plain icons on one line, the Helpers | Board switch on its own. */
+.top{flex-wrap:wrap;height:auto;padding:10px 10px 4px 14px;row-gap:10px}
+.top .ic,html.app .top .ic{width:30px;height:30px;margin:0;background:none;border:0;color:#8f95a1;transition:color .15s,background .15s}
+.top .ic:hover{background:#ffffff12;color:#fff}
+.top .ic svg,.top #brain svg,.top #past svg{width:16px;height:16px;stroke-width:1.600}
+.top .ic svg path,.top #brain svg path{stroke-width:1.600!important}
+.top #past[aria-pressed=true],.top #loud[aria-pressed=true],.top #brain.use{background:none;color:#ffb648}
+.top #fold{margin-left:12px}
+.top .seg{order:9;flex:0 0 100%;margin:0;padding:3px;background:#1a1c20;border:0;border-radius:12px}
+.top .seg button{flex:1;height:30px;border-radius:9px;font-size:14px;color:#8f95a1}
+.top .seg button[aria-pressed=true]{background:#2b2e34;color:#fff}
+.who{gap:2px;padding:4px 8px 8px;justify-content:space-around}
+.who button{width:36px;height:36px;background:none!important;opacity:1;transition:opacity .2s,transform .2s}
+.who button[aria-pressed=false]{opacity:.3}
+.who button:hover{transform:translateY(-2px)}
+.who svg{width:30px;height:30px}

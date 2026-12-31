@@ -66,7 +66,7 @@ from desktop.client import (
     saved_key,
 )
 from desktop.island import Island, settings
-from desktop.keys import escape, held
+from desktop.keys import escape, held, typed
 
 FADE_SECONDS = 2.0
 GREETING = re.compile(r"(?i)^\s*(hey|hi|hello|okay|ok)[,\s]+orbit\b[\s,.!?]*")
@@ -415,7 +415,6 @@ class Orbit(QObject):
         self.typing: Typing | None = None
         self.turn = 0
         self._began = False
-        self.island.pill.cancelled = self.cancel
         self.island.opening = self.fresh
         self.answered.connect(self.show_answer)
         self._ticks = 0
@@ -455,7 +454,6 @@ class Orbit(QObject):
         self.words, self.picture, self.talking = None, None, False
         self.island.pill.listening = False
         self.island.pill.say("")
-        self.island.pill.show_picture(None)
 
     def cancel(self) -> None:
         self.js("window.orbitCancel?.()")
@@ -591,8 +589,13 @@ class Orbit(QObject):
         if (self.talking or self.island.pill.words) and escape():
             self.cancel()
         was = self.gesture.state
+        # While listening or drawing, the mouse button is yours to hold. A typed key is a shortcut.
+        if was in ("holding", "drawing") and other:
+            other = typed()
         found = self.gesture.step(ctrl, shift, other, (at.x(), at.y()), time.monotonic())
-        # The microphone opens as the drawing starts, so you can talk while you draw.
+        # The microphone opens as soon as the keys are held, so you can talk while you draw.
+        if isinstance(found, gesture.Hold) and not self.talking:
+            self.start_talk()
         if was != "drawing" and self.gesture.state == "drawing":
             if not self.talking:
                 self.start_talk()
@@ -606,10 +609,11 @@ class Orbit(QObject):
                 self.start_talk()
         elif isinstance(found, gesture.Circle):
             self.capture(found.points)  # the line stays, and fades by itself
-        elif was == "drawing" and self.gesture.state != "drawing":
+        elif was in ("holding", "drawing") and self.gesture.state not in ("holding", "drawing"):
             self.before = None
             self._clear()
-            self.cancel()  # a shortcut, or too small to be a circle
+            if other:
+                self.cancel()  # it was a shortcut after all
 
     def _draw(self, at: QPoint) -> None:
         now = time.monotonic()
@@ -660,5 +664,4 @@ class Orbit(QObject):
         line = [((x - box.x()) * ratio, (y - box.y()) * ratio) for x, y in points]
         circled = picture.circled(shot, line)
         self.picture = picture.png(circled)
-        self.island.pill.show_picture(circled)
         self.send_when_ready()

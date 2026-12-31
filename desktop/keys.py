@@ -25,3 +25,12 @@ def escape() -> bool:
     import ctypes
 
     return bool(ctypes.windll.user32.GetAsyncKeyState(0x1B) & 0x8000)
+
+
+def typed() -> bool:
+    """Whether a key other than Ctrl and Shift is down, leaving the mouse buttons out."""
+    assert sys.platform == "win32"
+    import ctypes
+
+    down = ctypes.windll.user32.GetAsyncKeyState
+    return any(down(key) & 0x8000 for key in range(7, 255) if key not in SAME)

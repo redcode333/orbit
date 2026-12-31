@@ -8,7 +8,7 @@ import pytest
 
 from desktop import startup
 from desktop.client import Refused, safe
-from desktop.gesture import Circle, Gesture, Tap
+from desktop.gesture import Circle, Gesture, Hold, Tap
 
 AT = (100, 100)
 UP = (False, False, False)
@@ -29,7 +29,7 @@ def test_a_quick_tap_of_both_keys_talks() -> None:
 
 
 def test_holding_too_long_is_not_a_tap() -> None:
-    assert play((BOTH, AT, 0.0), (BOTH, AT, 0.6), (UP, AT, 0.7)) == []
+    assert play((BOTH, AT, 0.0), (BOTH, AT, 0.6), (UP, AT, 0.7)) == [Hold()]
 
 
 @pytest.mark.parametrize("ctrl_first", [True, False])
@@ -149,3 +149,15 @@ def test_the_shortcut_that_starts_orbit_with_windows(
     assert startup.at_sign_in().stat().st_size > 0
     startup.with_windows(False, tmp_path / "orbit.ico")
     assert not startup.at_sign_in().exists()
+
+
+def test_holding_the_keys_still_starts_listening() -> None:
+    assert play((BOTH, AT, 0.0), (BOTH, AT, 0.31), (BOTH, AT, 1.0), (UP, AT, 1.2)) == [Hold()]
+    # A shortcut pressed quickly opens nothing.
+    assert play((BOTH, AT, 0.0), ((True, True, True), AT, 0.2), (UP, AT, 0.3)) == []
+
+
+def test_drawing_after_holding_is_still_a_circle() -> None:
+    steps = [(BOTH, AT, 0.0), (BOTH, AT, 0.4), (BOTH, (200, 100), 0.6), (BOTH, (200, 200), 0.8)]
+    found = play(*steps, (UP, (200, 200), 1.0))
+    assert [type(event) for event in found] == [Hold, Circle]

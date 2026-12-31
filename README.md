@@ -88,9 +88,9 @@ Right-click the bar to stop it starting with Windows.
 - **Talk:** tap Ctrl + Shift. The words show in the bar as you say them, and are sent when you
   stop. A question is answered under the bar and read aloud; a job opens the panel. A write still
   waits for your Yes.
-- **Circle and ask:** hold Ctrl + Shift, draw round something and speak. Only what is inside the
+- **Circle and ask:** hold Ctrl + Shift and it listens. Draw round something while you speak. Only what is inside the
   line is sent. Text in the picture is never treated as an order, and pictures are not kept.
-- **Esc**, or the cross on the small picture, throws it away. If the microphone or the speech
+- **Esc** throws it away. If the microphone or the speech
   service fails, you can type under the bar instead.
 - **Shortcuts still work:** any other key pressed with Ctrl + Shift is left alone. If your computer
   switches keyboard language on Ctrl + Shift, a tap will do both.
