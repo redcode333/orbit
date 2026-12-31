@@ -37,7 +37,7 @@ three clearly different directions, a few words each. Never for anything with on
 not when a short plain reply will do.
 
 skills: the owner wants a skill, an ability or a better way of doing something found and tried, or
-asks which would help them. Give query, a few search words (empty if they want what suits them);
+asks which would help them, or what is good to add to a coding assistant or another agent they use. Give query, a few search words (empty if they want what suits them);
 sample, one small task to try a skill on; and kind, page if that task makes something to look at.
 A drawing, a design or an animation is always kind page. A page runs no scripts, so it moves only
 with CSS or SVG: put that in the sample and search for what helps with it.

@@ -8,6 +8,7 @@ from pathlib import Path
 from orbit.api import create_app
 from orbit.brain.brain import Brain
 from orbit.brain.provider import Ask
+from orbit.brain.settings import Who
 from orbit.config import Limits
 from orbit.look import PNG, look
 from orbit.site import SiteOptions, add_site
@@ -115,6 +116,10 @@ async def test_a_spoken_question_goes_to_the_lightest_model(tmp_path: Path) -> N
     brain.attach(engine._store)  # pyright: ignore[reportPrivateUsage]
     await look(brain, "a", None, "is it?")
     assert asked[0].model == model.catalog.models[-1].name
+    # Unless the owner turned the dial for Orbit: then that is what is used, and how hard.
+    brain.save(Who.ORBIT, model.catalog.models[0].name, "high")
+    await look(brain, "b", None, "is it?")
+    assert (asked[1].model, asked[1].thinking) == (model.catalog.models[0].name, "high")
     await engine.close()
 
 

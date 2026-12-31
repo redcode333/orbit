@@ -1,13 +1,18 @@
 """The GitHub side of a Scout's work: looking for skills, and working out a change to one file."""
 
+import asyncio
+
 from pydantic import BaseModel
 
 from orbit.brain.brain import Brain
 from orbit.brain.settings import Who
+from orbit.check import check_scripts
 from orbit.data import as_data
 from orbit.github import LONGEST_SHOWN, GitHub, GitHubError, Proposal, Skill, may_change
 from orbit.helpers.common import instructions
 from orbit.interfaces import Tools
+from orbit.lab.fly import FlyError
+from orbit.lab.lab import LabError
 from orbit.memory.secrets import looks_secret
 from orbit.models import Done, Failed, Frozen, JobView, Outcome, Role, Task
 from orbit.outside_reading.reading import OutsideError, clean_pages
@@ -91,7 +96,21 @@ class Repos:
             for s in skills
             if s.url in read
         )
+        await tools.progress(f"running their code in {len(kept)} sealed copies")
+        said = await asyncio.gather(*(self._ran(github, skill, tools) for skill in kept))
+        kept = tuple(s.model_copy(update={"checked": c}) for s, c in zip(kept, said, strict=True))
         return Done(result=Shelf(skills=kept).model_dump_json(), evidence="from GitHub search")
+
+    async def _ran(self, github: GitHub, skill: Skill, tools: Tools) -> str:
+        """Each skill in a copy of its own, so that none can touch another."""
+        scripts, total = await github.scripts(skill.repo, skill.path)
+        if not scripts:
+            return "I could not read its code." if total else "It has no code, only instructions."
+        try:
+            async with tools.copy("skill check") as copy:
+                return await check_scripts(copy, scripts, total)
+        except (LabError, FlyError, OSError):
+            return "Its code could not be checked. Read it before you use it."
 
     async def _change(self, github: GitHub, task: Task, errand: Errand, tools: Tools) -> Outcome:
         if why := may_change(errand.repo, errand.path):

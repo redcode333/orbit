@@ -295,8 +295,8 @@ class _View:
             self.tries = [
                 {
                     "title": skill.title,
-                    "body": f"{skill.about}\n\n{skill.repo}\n{skill.stars} stars, "
-                    f"licence: {skill.licence}\n{skill.url}",
+                    "body": f"{skill.about}\n\n{skill.checked}\n\n{skill.repo}\n"
+                    f"{skill.stars} stars, licence: {skill.licence}\n{skill.url}",
                     "kind": "words",
                     "button": "Try this one",
                     "reply": skill.repo,

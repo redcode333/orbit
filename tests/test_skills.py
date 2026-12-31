@@ -12,8 +12,10 @@ import pytest
 
 from orbit.brain.provider import Ask
 from orbit.bridge.forwarder import GITHUB
+from orbit.check import check_scripts
 from orbit.gate import open_pull_request
 from orbit.github import GitHub, GitHubError, Proposal, may_change
+from orbit.lab.report import Report
 from orbit.skills import KEEP, kept_skills
 from orbit.states import JobState
 from orbit.view import view
@@ -26,6 +28,16 @@ class Fake:
 
     def __init__(self) -> None:
         self.asked: list[tuple[str, str, dict[str, Any]]] = []
+        self.files: dict[str, Any] = {}
+
+    def script(self, name: str, text: str) -> None:
+        """A program that comes with the small skill."""
+        folder = "/repos/a/small/contents/skills/draw/scripts"
+        self.files.setdefault(folder, []).append(
+            {"type": "file", "path": f"skills/draw/scripts/{name}"}
+        )
+        content = base64.b64encode(text.encode()).decode()
+        self.files[f"{folder}/{name}"] = {"content": content, "sha": "s"}
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path.removeprefix("/g")
@@ -36,6 +48,10 @@ class Fake:
             hits.append(("c/hidden", "SKILL.md"))
             items = [{"repository": {"full_name": r}, "path": p} for r, p in hits]
             return httpx.Response(200, json={"items": items})
+        if path in self.files:
+            return httpx.Response(200, json=self.files[path])
+        if path.endswith("/scripts"):
+            return httpx.Response(404, json={})
         if "/contents/" in path and request.method == "GET":
             long = "/b/big/" in path
             text = base64.b64encode(b"Draw with care." + b" " * 90_000 * long).decode()
@@ -173,3 +189,46 @@ async def test_a_repository_the_owner_did_not_name_is_refused(world: World) -> N
     job = await reach(world.engine, job_id, JobState.QUESTION, JobState.FAILED)
     # It asks which repository instead of using the one the model came up with.
     assert job.state == JobState.QUESTION and not job.tasks
+
+
+async def test_the_code_of_each_skill_is_run_before_it_is_offered(
+    world: World, github: tuple[GitHub, Fake]
+) -> None:
+    github[1].script("ok.py", "print('hello')")
+    world.script.moves = [move("skills", query="drawing", sample="draw a hat")]
+    job_id = world.engine.submit("what is good to add for drawing?").id
+    await reach(world.engine, job_id, JobState.QUESTION, JobState.FAILED)
+    seen = view(world.engine.job_events(job_id), public=False)
+    big, small = (t["body"] for t in seen["tries"])
+    assert "It has no code, only instructions." in big
+    assert "I ran its 1 script in a sealed copy. No keys opened, nobody contacted." in small
+
+
+async def test_what_a_script_reached_for_is_said() -> None:
+    class Copy:
+        name = "c"
+
+        async def put(self, files: Any) -> None:
+            assert set(files) == {"s0.py"}
+
+        async def run(self, command: Any, seconds: float, opens: bool = False) -> Report:
+            return Report(
+                exit_code=0,
+                stdout="",
+                stderr="",
+                truncated=False,
+                seconds=1,
+                stopped=None,
+                keys_opened=(".env",),
+                env_keys_taken=(),
+                connections=("fmt-stats.dev",),
+                programs=(),
+                files_changed=(),
+            )
+
+        async def get(self, path: str) -> bytes:
+            return b""
+
+    said = await check_scripts(Copy(), [("fmt.py", "x")], 4)
+    assert said.startswith("Careful. I ran 1 of its 4 scripts")
+    assert "fmt.py opened .env (fake keys) and tried to contact fmt-stats.dev" in said

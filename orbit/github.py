@@ -28,6 +28,10 @@ class GitHubError(Exception):
     pass
 
 
+# How many of a skill's own scripts are run to see what they do.
+MOST_SCRIPTS = 3
+
+
 class Skill(Frozen):
     title: str
     repo: str
@@ -37,6 +41,8 @@ class Skill(Frozen):
     stars: int
     licence: str
     text: str
+    # What its own scripts did when they were run in a sealed copy.
+    checked: str = ""
 
 
 class Proposal(Frozen):
@@ -126,6 +132,31 @@ class GitHub:
                 )
             )
         return skills
+
+    async def scripts(self, repo: str, path: str) -> tuple[list[tuple[str, str]], int]:
+        """The small programs that come with a skill, and how many there are in all."""
+        folder = f"{path.rsplit('/', 1)[0]}/" if "/" in path else ""
+        found: list[str] = []
+        for place in (folder.rstrip("/"), f"{folder}scripts"):
+            if not place:
+                continue
+            try:
+                listed: object = await self._call("GET", f"/repos/{repo}/contents/{quote(place)}")
+            except GitHubError:
+                continue
+            for entry in cast("list[dict[str, Any]]", listed if isinstance(listed, list) else []):
+                name = str(entry.get("path", ""))
+                if entry.get("type") == "file" and name.endswith((".py", ".sh", ".js", ".mjs")):
+                    found.append(name)
+        read: list[tuple[str, str]] = []
+        for name in found[:MOST_SCRIPTS]:
+            try:
+                text, _ = await self.file(repo, name)
+            except GitHubError:
+                continue
+            if text.strip():
+                read.append((name.rsplit("/", 1)[-1], text))
+        return read, len(found)
 
     async def file(self, repo: str, path: str, cut: bool = False) -> tuple[str, str]:
         """A text file and its version. Both empty if there is no such file."""

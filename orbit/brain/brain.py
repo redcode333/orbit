@@ -195,6 +195,9 @@ class Brain:
             return RoleSettings(model=model, effort=effort, tries=TRIES, count=self.count(who))
         return RoleSettings(**dict(row), count=self.count(who))
 
+    def chosen(self, who: Who) -> bool:
+        return self.store.db.one("select 1 from team where role=?", who) is not None
+
     def save(self, who: Who, model: str, effort: str, tries: int = TRIES) -> None:
         with self.store.db.change() as change:
             change.execute("insert or replace into team values(?,?,?,?)", who, model, effort, tries)
@@ -270,7 +273,8 @@ class Brain:
         first = settings.model
         choices = catalog.chain(first)
         effort = settings.effort
-        if caller.quick:
+        # A model the owner chose for Orbit is used, however long it takes.
+        if caller.quick and not self.chosen(caller.who):
             choices = tuple(reversed([model.name for model in catalog.models]))
             first, effort = choices[0], "minimal"
         # A model that just failed is skipped, unless there is nothing else.
