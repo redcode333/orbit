@@ -73,6 +73,8 @@ def in_words(event: Event) -> str:
             said = "memory is off, so the job runs without it"
         case "memory_refused":
             said = "refused to save something that looked like a secret"
+        case "not_kept":
+            said = f"did not save the program: {data.get('why', '')}"
         case "not_learned":
             said = f"could not learn from this job: {data.get('why', '')}"
         case "copy_waiting":

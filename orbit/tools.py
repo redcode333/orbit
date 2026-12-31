@@ -4,6 +4,7 @@ from orbit.contract import Case, Contract
 from orbit.memory.memory import Memory, SecretRefused
 from orbit.memory.record import Kind, MemoryDown, Record
 from orbit.models import Frozen
+from orbit.numbers import built_in, hard_coded
 
 # Pinecone limits what one record may carry.
 MOST_CHARACTERS = 30_000
@@ -23,6 +24,11 @@ class Tool(Frozen):
         return tuple(case for case in self.cases if set(case.arguments()) <= names)
 
 
+def baked_in(tool: Tool) -> list[str]:
+    """Rates and prices written into the program, or into a rule as what to use by default."""
+    return list(dict.fromkeys([*hard_coded(tool.program), *built_in(tool.contract.rules)]))
+
+
 def describe(request: str, tool: Tool) -> str:
     """What it is searched by."""
     rules = " ".join(tool.contract.rules)
@@ -40,7 +46,12 @@ async def find_tool(memory: Memory, request: str) -> tuple[Record, Tool] | None:
 
 
 async def keep_tool(memory: Memory, job_id: str, request: str, tool: Tool) -> Record | None:
-    """Save it, replacing an earlier tool for the same function. None if it could not be."""
+    """Save it, replacing an earlier tool for the same function.
+
+    None if it could not be, or if a number that should be passed in is written into it.
+    """
+    if baked_in(tool):
+        return None
     data = tool.model_copy(update={"cases": tool.cases[:MOST_CASES]}).model_dump_json()
     if len(data) > MOST_CHARACTERS:
         return None

@@ -11,7 +11,7 @@ from orbit.memory.memory import Memory, SecretRefused
 from orbit.memory.record import Kind, Record
 from orbit.models import JobView, Role
 from orbit.states import JobState, TaskState
-from orbit.tools import Tool, keep_tool
+from orbit.tools import Tool, baked_in, keep_tool
 
 
 class Learner:
@@ -44,7 +44,10 @@ class Learner:
             program=best.program,
             cases=ranking.cases,
         )
-        if record := await keep_tool(self.memory, job.id, job.request, tool):
+        if numbers := baked_in(tool):
+            why = f"the program has {', '.join(numbers)} written into it, not passed in"
+            store.job_event(job.id, "not_kept", why=why)
+        elif record := await keep_tool(self.memory, job.id, job.request, tool):
             text = f"{tool.contract.signature()} with {len(tool.cases)} test cases"
             store.job_event(job.id, "memory_saved", memory=record.id, type=Kind.TOOLS, text=text)
 

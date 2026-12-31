@@ -1,6 +1,8 @@
-"""Which of the numbers a program was given can be traced to something somebody wrote."""
+"""Which of a program's numbers can be traced to somebody, and which are written into it."""
 
+import ast
 import json
+import math
 import re
 from collections.abc import Sequence
 from typing import cast
@@ -8,6 +10,59 @@ from typing import cast
 WRITTEN = re.compile(r"\d[\d,]*(?:\.\d+)?")
 # A rule with one of these says what is used when the caller gives nothing.
 DEFAULTED = re.compile(r"\b(default\w*|omitted|missing|not (provided|given|specified))\b", re.I)
+
+
+# What percentages and rounding need. Anything else could be a rate or a price.
+PLAIN = (0, 1, 100, 0.01)
+
+
+def hard_coded(program: str) -> list[str]:
+    """Numbers written into the code that the caller should pass in instead.
+
+    Strict on purpose: a harmless constant costs a saved tool, a baked-in rate gives wrong answers.
+    """
+    try:
+        tree = ast.parse(program)
+    except (SyntaxError, ValueError):
+        return ["a program that could not be read"]
+    nodes = list(ast.walk(tree))
+    # How many digits to round to is not a rate, whatever the number.
+    digits = {
+        id(part)
+        for node in nodes
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "round"
+        for argument in [*node.args[1:], *(k.value for k in node.keywords if k.arg == "ndigits")]
+        for part in ast.walk(argument)
+    }
+    found = [
+        number
+        for node in nodes
+        if isinstance(node, ast.Constant) and id(node) not in digits
+        if (number := _written(node.value)) is not None and number not in PLAIN
+    ]
+    # A value used when the caller gives none has to be nothing, or one of a thing.
+    found += [
+        number
+        for node in nodes
+        if isinstance(node, ast.arguments)
+        for default in [*node.defaults, *node.kw_defaults]
+        if isinstance(default, ast.Constant)
+        if (number := _written(default.value)) is not None and number not in (0, 1)
+    ]
+    return [f"{n:g}" for n in dict.fromkeys(found)]
+
+
+def _written(value: object) -> float | None:
+    """A constant's number, one kept as text for exact decimals included."""
+    if isinstance(value, bool) or not isinstance(value, int | float | str):
+        return None
+    try:
+        number = float(value)
+    except (ValueError, OverflowError):
+        return None
+    return number if math.isfinite(number) else None
 
 
 def untraced(asked: str, *texts: str) -> list[str]:
