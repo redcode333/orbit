@@ -1,6 +1,6 @@
 """Skills the owner kept after seeing what they did. A skill is words a Builder is given to read.
 
-Nothing a skill comes with is run or installed.
+A script that comes with one is only ever run in a sealed copy, to see what it reaches for.
 """
 
 import json

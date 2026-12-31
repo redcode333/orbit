@@ -15,6 +15,7 @@ from orbit.bridge.forwarder import GITHUB
 from orbit.check import check_scripts
 from orbit.gate import open_pull_request
 from orbit.github import GitHub, GitHubError, Proposal, may_change
+from orbit.helpers.repos import Rewrite, Swap, rewritten
 from orbit.lab.report import Report
 from orbit.skills import KEEP, kept_skills
 from orbit.states import JobState
@@ -125,11 +126,21 @@ def test_nothing_on_the_bridge_merges_or_deletes(tmp_path: Path) -> None:
     assert not any(m in ("DELETE", "PATCH") or "merge" in p for m, p in GITHUB)
 
 
+def choosing(ask: Ask, *numbers: int) -> str | None:
+    """The found skills that suit the request, by number."""
+    if "skills found on GitHub" not in ask.system:
+        return None
+    picks = [{"number": n, "why": f"It helps, says {n}."} for n in numbers or (1, 2)]
+    return json.dumps({"picks": picks})
+
+
 def answering(world: World, made: list[str]) -> None:
     """Builders say whether they were given a guide; the skill search words are fixed."""
     usual = world.script
 
     def answer(ask: Ask) -> str:
+        if chosen := choosing(ask):
+            return chosen
         if "You are one of several Builders" in ask.system:
             body = "With care." if "Draw with care." in ask.prompt else "Plainly."
             made.append(body)
@@ -144,6 +155,12 @@ def answering(world: World, made: list[str]) -> None:
 @pytest.fixture
 async def world(tmp_path: Path, github: tuple[GitHub, Fake]) -> AsyncGenerator[World]:
     made = World(tmp_path, github[0])
+    usual = made.script
+
+    def answer(ask: Ask) -> str:
+        return choosing(ask) or usual(ask)
+
+    made.model.otherwise = answer
     yield made
     await made.engine.close()
 
@@ -234,3 +251,46 @@ async def test_what_a_script_reached_for_is_said(code: int) -> None:
     assert said.startswith("Careful. I ran 1 of its 4 scripts")
     assert ("ended with an error" in said) == bool(code)
     assert "fmt.py opened .env (fake keys) and tried to contact fmt-stats.dev" in said
+
+
+async def test_only_skills_that_fit_are_offered_whatever_their_stars(world: World) -> None:
+    usual = world.script
+    asked: list[str] = []
+
+    def answer(ask: Ask) -> str:
+        if "skills found on GitHub" in ask.system:
+            asked.append(ask.prompt)
+        # The less starred one, a number that is not there, and the same one again.
+        return choosing(ask, 2, 9, 2) or usual(ask)
+
+    world.model.otherwise = answer
+    world.script.moves = [move("skills", query="drawing", sample="draw a hat")]
+    job_id = world.engine.submit("what is good to add for drawing?").id
+    await reach(world.engine, job_id, JobState.QUESTION, JobState.FAILED)
+    seen = view(world.engine.job_events(job_id), public=False)
+    assert [t["reply"] for t in seen["tries"]] == ["a/small"]
+    assert seen["tries"][0]["body"].startswith("It helps, says 2.")
+    assert "what is good to add for drawing?" in asked[0]
+
+
+async def test_it_says_so_when_no_skill_fits(world: World) -> None:
+    usual = world.script
+
+    def answer(ask: Ask) -> str:
+        return '{"picks": []}' if "skills found on GitHub" in ask.system else usual(ask)
+
+    world.model.otherwise = answer
+    world.script.moves = [move("skills", query="drawing", sample="draw a hat")]
+    job_id = world.engine.submit("find me a skill").id
+    job = await reach(world.engine, job_id, JobState.DONE, JobState.FAILED)
+    assert job.state == JobState.FAILED and "none that fits" in str(job.tasks[0].why)
+
+
+def test_a_change_touches_only_the_lines_it_names() -> None:
+    old = "# Orbit\n\nOne.\n  Two.\n"
+    made = Rewrite(title="t", swaps=[Swap(find="# Orbit\n", replace="# Orbit\n\nTry it.\n")])
+    assert rewritten(old, made) == "# Orbit\n\nTry it.\n\nOne.\n  Two.\n"
+    # Something that is not there, or is there twice, changes nothing.
+    assert rewritten(old, Rewrite(title="t", swaps=[Swap(find="Three", replace="x")])) is None
+    assert rewritten("a a", Rewrite(title="t", swaps=[Swap(find="a", replace="x")])) is None
+    assert rewritten("", Rewrite(title="t", content="new")) == "new\n"

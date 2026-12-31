@@ -21,6 +21,9 @@ from orbit.store import name_of
 
 # How much of a skill is read and handed to a Builder.
 MOST_GUIDE = 6000
+OFFERED = 3
+# How much of each found skill is read when choosing.
+GLANCE = 700
 
 
 class Errand(Frozen):
@@ -37,6 +40,15 @@ class Errand(Frozen):
     change: str = ""
 
 
+class Fit(BaseModel):
+    number: int
+    why: str
+
+
+class Fits(BaseModel):
+    picks: list[Fit]
+
+
 class Shelf(Frozen):
     """Skills found, for the owner to pick from."""
 
@@ -47,9 +59,29 @@ class Proposed(Frozen):
     proposal: Proposal
 
 
+class Swap(BaseModel):
+    find: str
+    replace: str
+
+
 class Rewrite(BaseModel):
     title: str
-    content: str
+    # Only the parts that change. Plain code puts them in, so the rest stays as it was.
+    swaps: list[Swap] = []
+    # For a file that does not exist yet.
+    content: str = ""
+
+
+def rewritten(old: str, made: Rewrite) -> str | None:
+    """The file with only the named parts changed, or nothing if a part is not in it just once."""
+    if not old:
+        return made.content if made.content.endswith("\n") else made.content + "\n"
+    new = old
+    for swap in made.swaps:
+        if not swap.find or new.count(swap.find) != 1:
+            return None
+        new = new.replace(swap.find, swap.replace)
+    return new
 
 
 def proposed(job: JobView) -> Proposal | None:
@@ -73,12 +105,12 @@ class Repos:
         errand = Errand.model_validate_json(task.brief.github)
         try:
             if errand.do == "find":
-                return await self._find(self.github, errand, tools)
+                return await self._find(self.github, task, errand, tools)
             return await self._change(self.github, task, errand, tools)
         except GitHubError as error:
             return Failed(why=str(error))
 
-    async def _find(self, github: GitHub, errand: Errand, tools: Tools) -> Outcome:
+    async def _find(self, github: GitHub, task: Task, errand: Errand, tools: Tools) -> Outcome:
         await tools.progress(f"looking for skills: {errand.query}")
         skills = await github.skills(errand.query)
         if not skills:
@@ -96,10 +128,30 @@ class Repos:
             for s in skills
             if s.url in read
         )
+        await tools.progress(f"choosing from {len(kept)} by what you asked")
+        kept = await self._fitting(task, kept)
+        if not kept:
+            return Failed(why="I found skills on GitHub, but none that fits what you asked for")
         await tools.progress(f"running their code in {len(kept)} sealed copies")
         said = await asyncio.gather(*(self._ran(github, skill, tools) for skill in kept))
         kept = tuple(s.model_copy(update={"checked": c}) for s, c in zip(kept, said, strict=True))
         return Done(result=Shelf(skills=kept).model_dump_json(), evidence="from GitHub search")
+
+    async def _fitting(self, task: Task, skills: tuple[Skill, ...]) -> tuple[Skill, ...]:
+        """The few that suit the request. Many stars do not make a skill the right one."""
+        shown = "\n\n".join(
+            as_data(f"skill {n}", f"{s.title} ({s.repo})\n{s.about}\n{s.text[:GLANCE]}")
+            for n, s in enumerate(skills, 1)
+        )
+        model = self.brain.model(task.job_id, Who.SCOUT, name_of(task.key))
+        asked = f"The owner asked: {task.brief.goal}\n\n{shown}"
+        picks = (await model.ask(asked, Fits, system=instructions("fits"))).value.picks
+        chosen: dict[int, Skill] = {}
+        for pick in picks:
+            if 1 <= pick.number <= len(skills) and pick.number not in chosen:
+                why = " ".join(pick.why.split())[:200]
+                chosen[pick.number] = skills[pick.number - 1].model_copy(update={"why": why})
+        return tuple(chosen.values())[:OFFERED]
 
     async def _ran(self, github: GitHub, skill: Skill, tools: Tools) -> str:
         """Each skill in a copy of its own, so that none can touch another."""
@@ -126,7 +178,9 @@ class Repos:
             f"{as_data('the file as it is now', old or '(there is no such file yet)')}"
         )
         made = (await model.ask(asked, Rewrite, system=instructions("rewrite"))).value
-        new = made.content if made.content.endswith("\n") else made.content + "\n"
+        new = rewritten(old, made)
+        if new is None:
+            return Failed(why="I could not tell exactly which lines to change, so I changed none")
         proposal = Proposal(
             repo=errand.repo,
             path=errand.path,

@@ -3,6 +3,7 @@
 There is nothing here that merges, deletes, or writes to a branch that already exists.
 """
 
+import asyncio
 import base64
 import difflib
 import re
@@ -16,8 +17,7 @@ from orbit.models import Frozen
 
 REPO = re.compile(r"[A-Za-z0-9][\w.-]*/[\w.-]+")
 # How many search hits are looked into, and how many skills are offered.
-LOOKED = 6
-OFFERED = 3
+LOOKED = 12
 LONGEST_FILE = 60_000
 # A diff longer than this cannot be read before saying Yes, so it is not offered.
 LONGEST_SHOWN = 6000
@@ -43,6 +43,8 @@ class Skill(Frozen):
     text: str
     # What its own scripts did when they were run in a sealed copy.
     checked: str = ""
+    # Why it fits what the owner asked for.
+    why: str = ""
 
 
 class Proposal(Frozen):
@@ -102,36 +104,31 @@ class GitHub:
             repo, path = str(item["repository"]["full_name"]), str(item["path"])
             if len(hits) < LOOKED and REPO.fullmatch(repo):
                 hits.setdefault(repo, path)
-        ranked: list[tuple[int, str, str, dict[str, Any]]] = []
-        for repo, path in hits.items():
+        looked = await asyncio.gather(*(self._skill(repo, path) for repo, path in hits.items()))
+        return sorted((skill for skill in looked if skill), key=lambda skill: -skill.stars)
+
+    async def _skill(self, repo: str, path: str) -> Skill | None:
+        try:
             about = await self._call("GET", f"/repos/{repo}")
-            if not about.get("private"):
-                ranked.append((int(about.get("stargazers_count") or 0), repo, path, about))
-        skills: list[Skill] = []
-        for stars, repo, path, about in sorted(ranked, key=lambda r: -r[0]):
-            if len(skills) == OFFERED:
-                break
-            try:
-                # A long skill is read from the start, as far as is used.
-                text, _ = await self.file(repo, path, cut=True)
-            except GitHubError:
-                continue
-            if not text.strip():
-                continue
-            folder = path.rsplit("/", 1)[0] if "/" in path else repo.split("/")[1]
-            skills.append(
-                Skill(
-                    title=folder.rsplit("/", 1)[-1][:60],
-                    repo=repo,
-                    path=path,
-                    url=f"https://github.com/{repo}/blob/HEAD/{quote(path)}",
-                    about=str(about.get("description") or "")[:300],
-                    stars=stars,
-                    licence=_licence(about),
-                    text=text,
-                )
-            )
-        return skills
+            if about.get("private"):
+                return None
+            # A long skill is read from the start, as far as is used.
+            text, _ = await self.file(repo, path, cut=True)
+        except GitHubError:
+            return None
+        if not text.strip():
+            return None
+        folder = path.rsplit("/", 1)[0] if "/" in path else repo.split("/")[1]
+        return Skill(
+            title=folder.rsplit("/", 1)[-1][:60],
+            repo=repo,
+            path=path,
+            url=f"https://github.com/{repo}/blob/HEAD/{quote(path)}",
+            about=str(about.get("description") or "")[:300],
+            stars=int(about.get("stargazers_count") or 0),
+            licence=_licence(about),
+            text=text,
+        )
 
     async def scripts(self, repo: str, path: str) -> tuple[list[tuple[str, str]], int]:
         """The small programs that come with a skill, and how many there are in all."""
