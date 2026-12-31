@@ -239,6 +239,8 @@ def remember_start(on: bool) -> None:
     try:
         picture_file = app_icon()
         startup.shortcut(startup.menu(), picture_file)
+        desk = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DesktopLocation)
+        startup.shortcut(Path(desk) / startup.menu().name, picture_file)
         startup.with_windows(on, picture_file)
     except (OSError, subprocess.SubprocessError):
         pass  # Orbit works without its shortcuts

@@ -82,7 +82,8 @@ signs in to your own Orbit with your owner key.
      address is `http://127.0.0.1:8377`.
 
 **After that you need no commands.** Orbit starts with Windows and waits at the top of the screen,
-so tap or hold Ctrl + Shift whenever you like. If you close it, open **Orbit** from the Start menu.
+so tap or hold Ctrl + Shift whenever you like. If you close it, double-click **Orbit** on the
+desktop, or find it in the Start menu.
 Right-click the bar to stop it starting with Windows.
 
 - **Talk:** tap Ctrl + Shift. The words show in the bar as you say them, and are sent when you
