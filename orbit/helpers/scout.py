@@ -1,10 +1,12 @@
 """Scout searches the web for one question and hands on what the pages say, with their links.
 
-It runs no code, so it takes no sealed copy and asks no model.
+Pages are somebody else's words, so they are cleaned inside a sealed copy before anything else
+sees them. It asks no model.
 """
 
 from collections.abc import Sequence
 
+from orbit.airlock.airlock import AirlockError, clean_pages
 from orbit.helpers.results import Facts
 from orbit.interfaces import Tools
 from orbit.models import Done, Failed, Finding, Outcome, Task
@@ -24,6 +26,13 @@ class Scout:
             return Failed(why=str(error))
         if not pages:
             return Failed(why="the search gave no links, so nothing can be trusted")
+        try:
+            async with tools.copy("airlock") as copy:
+                pages = await clean_pages(copy, pages)
+        except AirlockError as error:
+            return Failed(why=f"the pages could not be read safely: {error}")
+        if not pages:
+            return Failed(why="nothing on the pages could be read safely")
         facts = "\n\n".join(f"{p.title} ({p.url})\n{p.content}" for p in pages)
         links = "\n".join(page.url for page in pages)
         return Done(

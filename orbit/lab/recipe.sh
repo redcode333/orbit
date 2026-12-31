@@ -24,6 +24,10 @@ shell="$(find /opt/browsers -type f -name chrome-headless-shell | head -1)"
 printf '#!/bin/sh\nexec %s --no-sandbox --headless --disable-gpu "$@"\n' "$shell" > /usr/local/bin/chromium
 chmod 755 /usr/local/bin/chromium
 
+# Readers for the owner's files, so that no copy ever needs the internet to open one.
+/usr/bin/python3 -m venv /opt/readers
+/opt/readers/bin/pip install -q openpyxl==3.1.5 pypdf==7.4.2 defusedxml==0.7.1
+
 # The watcher, readable by root only.
 cp "$(dirname "$0")"/*.py /opt/orbit/
 
@@ -31,3 +35,4 @@ cp "$(dirname "$0")"/*.py /opt/orbit/
 for tool in python3 node sqlite3 chromium strace; do
     su runner -s /bin/sh -c "PATH=/usr/local/bin:/usr/bin:/bin $tool --version"
 done
+su runner -s /bin/sh -c "/opt/readers/bin/python -c 'import openpyxl, pypdf, defusedxml'"
