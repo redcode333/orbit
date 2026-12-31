@@ -49,7 +49,7 @@ from orbit.settle import (
 )
 from orbit.states import TaskState
 from orbit.store import name_of
-from orbit.think import MOST_QUESTIONS, Move, cited, composed, shown, unwritten
+from orbit.think import MOST_QUESTIONS, Move, cited, composed, pasted, shown, unwritten
 from orbit.tools import Tool, find_tool
 
 FIX_ROUNDS = 3
@@ -201,7 +201,7 @@ def _unknown(plan: Plan, job: JobView) -> dict[str, Field]:
 def _judged(job: JobView) -> Judged | None:
     """The newest ranking there is."""
     for task in reversed(job.tasks):
-        if task.helper == Role.JUDGE and (found := _done(job, task)):
+        if task.helper == Role.JUDGE and not task.brief.script and (found := _done(job, task)):
             return Judged.model_validate_json(found.text)
     return None
 
@@ -254,6 +254,10 @@ class Swarm:
         self, job: JobView, findings: Sequence[Finding]
     ) -> Sequence[TaskSpec] | Question | Decision:
         last = {task.helper for task in job.tasks if task.round == job.round}
+        if Role.JUDGE in last and _latest(job, Role.JUDGE)[0].brief.script:
+            if found := _results(job, Role.JUDGE):
+                return Decision(next=Next.DONE, summary=found[0].text)
+            return ()
         if Role.SCOUT in last:
             brief = _latest(job, Role.SCOUT)[0].brief
             # A search Orbit made for itself, with no contract yet: it decides again.
@@ -311,6 +315,18 @@ class Swarm:
             move = (await model.ask("\n\n".join(parts), Move, system=system)).value
         self.brain.store.job_event(job.id, "decided", action=move.action, why=move.why[:300])
         may_ask = len(job.answers) < MOST_QUESTIONS
+        if move.action == "check":
+            script = pasted(job.request, move.begins, move.ends)
+            if not script:
+                return _unanswered("I could not tell where the program starts and ends.")
+            brief = Brief(
+                goal=job.request,
+                bring_back="what it tried to do",
+                stop_when="it has run",
+                script=script,
+                language=move.language,
+            )
+            return (_spec("judge", 1, job.round + 1, brief),)
         if move.action == "build":
             return await self._start(job, move, facts)
         if move.action == "research":

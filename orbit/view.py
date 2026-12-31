@@ -47,6 +47,7 @@ class _View:
         self.tasks: dict[str, str] = {}
         # The last ranking, which holds the answer itself.
         self.ranking: Judged | None = None
+        self.watched = ""
         # The rules Orbit chose, gathered into one message.
         self.rules: list[str] = []
         self.rules_message: dict[str, Any] = {}
@@ -225,7 +226,7 @@ class _View:
                 self.say = "Orbit has a question"
             case "done":
                 said, detail = answered(str(data.get("summary") or ""), self.ranking)
-                said = self.text(said)
+                said = said if said == self.watched else self.text(said)
                 # The answer itself, so that it is read without opening the Board.
                 self.say = said or "Done"
                 self.post(ORBIT, said or "Done.", self.text(detail))
@@ -264,6 +265,10 @@ class _View:
             self.post(BREAKER, said, self.text(tried), name=name)
         elif role == Role.JUDGE and (judged := _parsed(Judged, text)):
             self.judged(judged)
+        elif role == Role.JUDGE:
+            # What the watcher saw a pasted program try. Its names are the program's own, so no
+            # line of it is left out: that would hide what it did.
+            self.watched = text
 
     def text_of_program(self, program: str) -> str:
         """A program is shown whole: it is the answer. One holding a key is not shown."""

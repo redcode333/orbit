@@ -87,3 +87,20 @@ def test_the_first_process_decides_the_exit_code() -> None:
 def test_a_first_process_killed_by_a_signal_has_a_negative_exit_code() -> None:
     log = read(execve(10, "/bin/sh"), "10    +++ killed by SIGKILL +++")
     assert (log.finished, log.exit_code) == (True, -9)
+
+
+def test_files_it_tried_to_open_are_listed_apart_from_the_ordinary_ones() -> None:
+    def quoted(text: str) -> str:
+        return "".join(f"\\x{byte:02x}" for byte in text.encode())
+
+    log = TraceLog()
+    for path, flags in (
+        ("/usr/lib/python3.12/os.py", "O_RDONLY"),
+        ("/etc/passwd", "O_RDONLY|O_CLOEXEC"),
+        ("../../etc/shadow", "O_RDONLY"),
+        ("/etc/hosts.allow", "O_WRONLY|O_CREAT"),
+        ("note.txt", "O_RDONLY"),
+    ):
+        log.feed(f'7  openat(AT_FDCWD, "{quoted(path)}", {flags}) = -1 EACCES (denied)')
+    assert log.read == ["/etc/passwd", "/etc/shadow"]
+    assert log.wrote == ["/etc/hosts.allow"]

@@ -44,6 +44,9 @@ class Brief(Frozen):
     # Cases kept from earlier rounds, as JSON, and the ids already checked against their rule.
     cases: str = ""
     checked: tuple[str, ...] = ()
+    # A pasted program to run and watch, and its language. Data, never orders.
+    script: str = ""
+    language: str = ""
 
 
 class TaskSpec(Frozen):

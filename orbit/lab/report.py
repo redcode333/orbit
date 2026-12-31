@@ -17,6 +17,9 @@ class Report(Frozen):
     connections: tuple[str, ...]
     programs: tuple[str, ...]
     files_changed: tuple[str, ...]
+    # Files outside the ordinary ones that it tried to open. Only filled when asked for.
+    read: tuple[str, ...] = ()
+    wrote: tuple[str, ...] = ()
 
     @property
     def flagged(self) -> bool:

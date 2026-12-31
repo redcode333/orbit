@@ -27,7 +27,7 @@ class Cited(BaseModel):
 
 
 class Move(BaseModel):
-    action: Literal["reply", "research", "build", "ask"]
+    action: Literal["reply", "research", "build", "ask", "check"]
     why: str
     # research: one search each.
     questions: list[str] = []
@@ -40,6 +40,20 @@ class Move(BaseModel):
     one_answer: bool = True
     # build: True if the owner wants the program itself and no result from it.
     program_only: bool = False
+    # check: the pasted program's language, and its first and last lines, word for word.
+    language: Literal["python", "javascript", "shell"] = "python"
+    begins: str = ""
+    ends: str = ""
+
+
+def pasted(request: str, begins: str, ends: str) -> str:
+    """The program inside a request, cut out of what the owner sent and nothing else."""
+    first, last = begins.strip(), ends.strip()
+    if not first or not last:
+        return ""
+    start = request.find(first)
+    stop = request.rfind(last)
+    return request[start : stop + len(last)] if 0 <= start <= stop else ""
 
 
 def shown(sources: Sequence[Cited], pages: Sequence[Page]) -> list[Cited]:

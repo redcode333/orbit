@@ -4,6 +4,7 @@ The log is written with every string as hex escapes, so no file name or argument
 chooses can pose as another line.
 """
 
+import posixpath
 import re
 import signal
 from ipaddress import ip_address
@@ -16,6 +17,40 @@ _EXITED = re.compile(r"^\+\+\+ exited with (\d+) \+\+\+")
 _KILLED = re.compile(r"^\+\+\+ killed by (SIG\w+)")
 _SENDS = ("sendto(", "sendmsg(", "sendmmsg(")
 MOST = 200
+_OPENS = ("open(", "openat(", "openat2(")
+_WRITING = re.compile(r"O_WRONLY|O_RDWR|O_CREAT|O_TRUNC|O_APPEND")
+# What every program opens to get started, and its own folders. Anything else is worth saying.
+_ORDINARY = (
+    "/usr",
+    "/lib",
+    "/lib64",
+    "/bin",
+    "/sbin",
+    "/opt",
+    "/dev",
+    "/sys",
+    "/work",
+    "/tmp",
+    "/proc/self",
+    "/proc/sys",
+    "/proc/meminfo",
+    "/proc/cpuinfo",
+    "/proc/stat",
+    "/proc/filesystems",
+    "/etc/ld.so.cache",
+    "/etc/ld.so.preload",
+    "/etc/localtime",
+    "/etc/locale.alias",
+    "/etc/ssl",
+    "/etc/nsswitch.conf",
+    "/etc/host.conf",
+    "/etc/hosts",
+    "/etc/resolv.conf",
+    "/etc/gai.conf",
+    "/etc/inputrc",
+    "/etc/python3.12",
+    "/etc/nodejs",
+)
 
 
 def _decode(escaped: str) -> bytes:
@@ -46,6 +81,9 @@ class TraceLog:
     def __init__(self) -> None:
         self.programs: list[str] = []
         self.connections: list[str] = []
+        # Files it tried to open, when the tracer was asked to watch that.
+        self.read: list[str] = []
+        self.wrote: list[str] = []
         self.finished = False
         self.exit_code: int | None = None
         self._first: str | None = None
@@ -62,6 +100,8 @@ class TraceLog:
         elif call.startswith(("<... execve resumed", "<... execveat resumed")):
             if (path := self._starting.pop(pid, None)) and call.rstrip().endswith("= 0"):
                 self._add(self.programs, path)
+        elif call.startswith(_OPENS):
+            self._open(call)
         elif call.startswith(("connect(", *_SENDS)):
             self._network(call)
         elif pid == self._first:
@@ -74,6 +114,15 @@ class TraceLog:
             self._starting[pid] = _text(path[1])
         elif call.endswith("= 0"):
             self._add(self.programs, _text(path[1]))
+
+    def _open(self, call: str) -> None:
+        """Tried counts, whether or not it was allowed."""
+        if not (found := _STRING.search(call)):
+            return
+        path = posixpath.normpath(posixpath.join("/work", _text(found[1])))
+        if any(path == top or path.startswith(f"{top}/") for top in _ORDINARY) or path == "/":
+            return
+        self._add(self.wrote if _WRITING.search(call) else self.read, path)
 
     def _network(self, call: str) -> None:
         for pattern, form in ((_V4, "{}:{}"), (_V6, "[{}]:{}")):

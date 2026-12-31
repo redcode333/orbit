@@ -21,7 +21,9 @@ class LocalCopy:
         for name, data in files.items():
             (self.folder / name).write_bytes(data)
 
-    async def run(self, command: str | Sequence[str], seconds: float) -> Report:
+    async def run(
+        self, command: str | Sequence[str], seconds: float, opens: bool = False
+    ) -> Report:
         assert not isinstance(command, str)
         started = time.monotonic()
         process = await asyncio.create_subprocess_exec(

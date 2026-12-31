@@ -77,14 +77,19 @@ class Copy:
                 tar.addfile(entry, io.BytesIO(data))
         await self._guard(self._put(archive.getvalue()))
 
-    async def run(self, command: str | Sequence[str], seconds: float) -> Report:
-        """Run a program. A single string is run by the shell."""
+    async def run(
+        self, command: str | Sequence[str], seconds: float, opens: bool = False
+    ) -> Report:
+        """Run a program. A single string is run by the shell.
+
+        `opens` also reports what files it tried to open.
+        """
         if not 0 < seconds <= MOST_SECONDS:
             raise ValueError(f"seconds must be between 0 and {MOST_SECONDS}")
         argv = ["sh", "-c", command] if isinstance(command, str) else list(command)
         self._check()
         self.on_event("running", self.name, time.monotonic() - self.born)
-        payload: dict[str, Any] = {"command": argv, "seconds": seconds}
+        payload: dict[str, Any] = {"command": argv, "seconds": seconds, "opens": opens}
         answer = await self._guard(watcher(self._cloud, self.name, "run", payload, seconds + 30))
         report = Report.model_validate(answer)
         self.on_event("finished", self.name, report.seconds)

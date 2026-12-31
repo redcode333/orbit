@@ -278,7 +278,7 @@ def kill_program() -> None:
         time.sleep(0.05)
 
 
-def run_program(command: Sequence[str], seconds: float) -> dict[str, Any]:
+def run_program(command: Sequence[str], seconds: float, opens: bool = False) -> dict[str, Any]:
     PRIVATE.mkdir(mode=0o700, exist_ok=True)
     WORK.mkdir(exist_ok=True)
     shutil.chown(WORK, USER, USER)
@@ -313,7 +313,8 @@ def run_program(command: Sequence[str], seconds: float) -> dict[str, Any]:
             "-s",
             "4096",
             "-e",
-            "trace=execve,execveat,connect,sendto,sendmsg,sendmmsg",
+            "trace=execve,execveat,connect,sendto,sendmsg,sendmmsg"
+            + (",open,openat,openat2" if opens else ""),
             "-e",
             "signal=none",
             "-o",
@@ -405,6 +406,8 @@ def run_program(command: Sequence[str], seconds: float) -> dict[str, Any]:
         "keys_opened": sorted(str(p.relative_to(HOME)) for p in watch.opened),
         "connections": log.connections,
         "programs": log.programs,
+        "read": log.read,
+        "wrote": log.wrote,
         "env_keys_taken": leaks.taken,
         "files_changed": [
             os.path.relpath(p, WORK) if p.startswith(f"{WORK}/") else p for p in changed
@@ -504,7 +507,9 @@ def main() -> None:
             case "prove":
                 answer = prove()
             case "run":
-                answer = run_program(payload["command"], payload["seconds"])
+                answer = run_program(
+                    payload["command"], payload["seconds"], payload.get("opens", False)
+                )
             case "put":
                 answer = put(payload["staged"])
             case "get":

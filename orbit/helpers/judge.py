@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from orbit.board import Board, Lesson
 from orbit.brain.brain import Brain
 from orbit.brain.settings import Who
+from orbit.check import check
 from orbit.contract import Case, Contract, same
 from orbit.helpers.common import instructions
 from orbit.helpers.harness import Ran, judge_case, run_cases, told
@@ -51,6 +52,11 @@ class Judge:
         self.board = board or Board(brain)
 
     async def run(self, task: Task, notes: Sequence[Finding], tools: Tools) -> Outcome:
+        if task.brief.script:
+            await tools.progress("running your program sealed, and watching it")
+            async with tools.copy("check") as copy:
+                found = await check(copy, task.brief.script, task.brief.language)
+            return Done(result=found, evidence=f"watched in {copy.name}")
         contract = Contract.model_validate_json(task.brief.contract)
         programs: dict[str, str] = {}
         cases = {case.id: case for case in contract.examples}
