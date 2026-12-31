@@ -343,7 +343,8 @@ class Swarm:
         if pages:
             text = "\n\n".join(f"{p.title}\n{p.url}\n{p.content}" for p in pages)
             parts.append(as_data("pages you found", text))
-        model = self.brain.model(job.id, Who.ORBIT)
+        # A job spoken to the app has someone waiting on it, so it is decided quickly.
+        model = self.brain.model(job.id, Who.ORBIT, quick=bool(job.given))
         system = instructions("think")
         move = (await model.ask("\n\n".join(parts), Move, system=system)).value
         said = [job.request, *(a.answer for a in job.answers)]

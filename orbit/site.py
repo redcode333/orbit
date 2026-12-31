@@ -602,7 +602,9 @@ def add_site(
             seen = earlier
         record = f"Circled: {seen[:1500]}\nThey said: {words}\nYou answered: {said.answer[:500]}"
         last[:] = [(now, record)]
-        job = engine.submit(words or "What is this?", given=seen).id if said.job else ""
+        job = ""
+        if said.job:
+            job = engine.submit(words or "What is this?", given=seen or "Nothing was circled.").id
         return {"answer": said.answer, "job": job}
 
     # The recorded run. It asks no AI: it only reads the file.
