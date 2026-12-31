@@ -72,6 +72,32 @@ def plan(**more: object) -> str:
     return json.dumps(base | more)
 
 
+def found(
+    value: object, url: str, day: str = "", official: bool = False, quote: str = ""
+) -> dict[str, Any]:
+    quote = quote or f"there are {value}"
+    return {"value": str(value), "quote": quote, "url": url, "date": day, "official": official}
+
+
+def settling(*seen: dict[str, Any], name: str = "people", web: bool = True) -> str:
+    value = {
+        "input": name,
+        "from_the_web": web,
+        "seen": list(seen),
+        "why": "it is the body's own page",
+        "search": "the official body's own page on how many, newest date",
+    }
+    return json.dumps({"values": [value]})
+
+
+def page(url: str, text: str) -> Page:
+    return Page(title="t", url=url, content=text)
+
+
+BLOGS = (page("https://a.example", "there are 3"), page("https://b.example", "there are 5"))
+GOV = (page("https://gov.example", "there are 5 as of May"),)
+
+
 class Script:
     """Answers by who is asking, since helpers run at the same time."""
 
@@ -87,6 +113,10 @@ class Script:
         self.cases = [case(12, 3, 4)]
         self.confirm: dict[str, float | None] = {}
         self.search: tuple[Page, ...] | SearchError = SearchError("quota")
+        # What later searches find, in turn. When used up, `search` again.
+        self.searches: list[tuple[Page, ...]] = []
+        # What Orbit is told when it weighs the pages, in turn. The last one stays.
+        self.settlings: list[str] = [settling()]
 
     def __call__(self, ask: Ask) -> str:
         system, prompt = ask.system, ask.prompt
@@ -105,6 +135,8 @@ class Script:
                     }
                 )
             return json.dumps({"rulings": rulings})
+        if "weighing what pages say" in system:
+            return self.settlings.pop(0) if len(self.settlings) > 1 else self.settlings[0]
         if "You are Orbit" in system:
             return self.plans.pop(0) if self.plans else self.plan
         if "You are Breaker" in system:
@@ -137,6 +169,8 @@ class Finder:
 
     async def find(self, query: str) -> tuple[Page, ...]:
         self.queries.append(query)
+        if self.script.searches:
+            return self.script.searches.pop(0)
         if isinstance(self.script.search, SearchError):
             raise self.script.search
         return self.script.search
@@ -445,8 +479,8 @@ async def test_without_numbers_it_says_nothing_was_run(world: World) -> None:
 
 async def test_numbers_the_program_refuses_are_reported(world: World) -> None:
     world.script.plan = plan(asked='{"total": 5, "people": 0}', builders=1)
-    job = await world.finish()
-    assert "refused your numbers" in (job.summary or "")
+    job = await world.finish("split 5 between 0")
+    assert job.state == JobState.FAILED and "refused your numbers" in (job.why or "")
 
 
 async def test_no_answer_is_given_by_a_program_that_failed(world: World) -> None:
@@ -455,7 +489,7 @@ async def test_no_answer_is_given_by_a_program_that_failed(world: World) -> None
     world.script.fixed = WEAK
     world.script.cases = [case(-6, 2, None, 2)]
     world.script.confirm = {'{"people": 2, "total": -6}': None}
-    job = await world.finish()
+    job = await world.finish("split 90 between 4")
     assert job.state == JobState.FAILED and "For your numbers" not in (job.why or "")
 
 
@@ -471,14 +505,18 @@ async def test_a_request_about_meat_is_not_written_as_a_rule_about_chicken(world
 
 async def test_a_number_the_request_lacks_is_named(world: World) -> None:
     world.script.plan = plan(asked='{"total": 90}', builders=1)
-    job = await world.finish()
-    assert "I have no value for people" in (job.summary or "")
-    assert "TypeError" not in (job.summary or "")
+    world.script.settlings = [settling(web=False)]
+    job_id = world.engine.submit("split a bill of 90").id
+    await reach(world.engine, job_id, JobState.QUESTION)
+    world.engine.answer(job_id, "no idea")
+    job = await reach(world.engine, job_id, JobState.DONE, JobState.FAILED)
+    assert job.state == JobState.FAILED
+    assert "I have no value for people" in (job.why or "") and "TypeError" not in (job.why or "")
 
 
 async def test_an_answer_without_the_search_it_needed_is_marked_unchecked(world: World) -> None:
     world.script.plan = plan(needs_web=True, asked='{"total": 90, "people": 4}', builders=1)
-    job = await world.finish()
+    job = await world.finish("split 90 between 4")
     assert (job.summary or "").startswith("I could not search the web")
     assert "not checked" in (job.summary or "").split("For your numbers")[0]
 
@@ -499,29 +537,36 @@ async def test_a_rule_that_has_the_program_look_a_number_up_is_sent_back(world: 
     assert "retrieved" not in world.told("contract")[0]["text"]
 
 
-async def test_a_number_from_nowhere_is_looked_up_and_named_if_not_found(world: World) -> None:
+async def test_a_number_from_nowhere_is_looked_up_and_then_asked_for(world: World) -> None:
     world.script.plan = plan(asked='{"total": 90, "people": 4}', builders=1, questions=[])
-    world.script.search = (Page(title="x", url="https://example.org", content="nothing"),)
-    job = await world.finish("split a bill of 90")
-    assert world.finder.queries
-    first = (job.summary or "").split("For your numbers")[0]
-    assert "Not checked: 4 is not in your request" in first and "90" not in first
+    world.script.search = (page("https://example.org", "nothing"),)
+    job_id = world.engine.submit("split a bill of 90").id
+    await reach(world.engine, job_id, JobState.QUESTION)
+    asked = world.told("question_asked")[0]["text"]
+    assert "people" in asked and "no page" in asked
+    assert len(world.finder.queries) == 3
+    await world.engine.stop(job_id)
 
 
-async def test_a_number_a_page_showed_is_not_called_unchecked(world: World) -> None:
+async def test_a_number_a_page_showed_is_used_and_sourced(world: World) -> None:
     world.script.plan = plan(asked='{"total": 2000, "people": 4}', builders=1)
-    world.script.search = (Page(title="x", url="https://example.org", content="there are 4"),)
+    world.script.search = (page("https://example.org", "there are 4"),)
+    world.script.settlings = [settling(found(4, "https://example.org"))]
     job = await world.finish("split a bill of 2,000")
     assert (job.summary or "").startswith("For your numbers")
+    assert "people = 4, from https://example.org" in (job.summary or "")
 
 
 async def test_a_program_that_fills_a_missing_number_itself_is_not_believed(world: World) -> None:
     world.script.plan = plan(asked='{"total": 90}', builders=1)
+    world.script.settlings = [settling(web=False)]
     world.script.programs = [GOOD.replace("total, people", "total, people=4")]
-    job = await world.finish("split 90")
-    assert world.finder.queries
-    assert "I have no value for people" in (job.summary or "")
-    assert "22.50" not in (job.summary or "")
+    job_id = world.engine.submit("split 90").id
+    await reach(world.engine, job_id, JobState.QUESTION)
+    world.engine.answer(job_id, "no idea")
+    job = await reach(world.engine, job_id, JobState.DONE, JobState.FAILED)
+    assert job.state == JobState.FAILED and "I have no value for people" in (job.why or "")
+    assert "22.50" not in (job.why or "")
 
 
 DEFAULTED = "If the rate is not provided, 20 percent is used."
@@ -568,3 +613,106 @@ async def test_the_reason_a_job_failed_is_what_stopped_it_not_the_search(
     first, *rest = (job.why or "").splitlines()
     assert first.startswith("Builder 1 failed: ") and "not proven sealed" in first
     assert any("search" in line and "quota" in line for line in rest)
+
+
+def disagreeing(world: World) -> None:
+    world.script.plan = plan(needs_web=True, asked='{"total": 90}', builders=1)
+    world.script.search = BLOGS
+    world.script.settlings = [
+        settling(found(3, "https://a.example"), found(5, "https://b.example"))
+    ]
+
+
+async def test_disagreeing_sources_send_the_scout_back_and_the_official_page_wins(
+    world: World,
+) -> None:
+    disagreeing(world)
+    world.script.searches = [BLOGS, GOV]
+    world.script.settlings.append(
+        settling(
+            found(3, "https://a.example"),
+            found(5, "https://gov.example", "2020-05-01", official=True),
+        )
+    )
+    job = await world.finish("split a bill of 90")
+    assert job.state == JobState.DONE, job.why
+    assert world.finder.queries[-1] == "the official body's own page on how many, newest date"
+    assert "For your numbers: 18.00" in (job.summary or "")
+    for part in ("https://gov.example", "2020-05-01", "it is the body's own page"):
+        assert part in (job.summary or "")
+    assert not world.told("question_asked")
+
+
+async def test_sources_that_still_disagree_are_put_to_the_owner(world: World) -> None:
+    disagreeing(world)
+    job_id = world.engine.submit("split a bill of 90").id
+    await reach(world.engine, job_id, JobState.QUESTION)
+    asked = world.told("question_asked")[0]["text"]
+    for part in ("people", "3", "https://a.example", "5", "https://b.example"):
+        assert part in asked
+    # The first look and two sharper ones, and no more.
+    assert len(world.finder.queries) == 3
+    world.engine.answer(job_id, "use 5")
+    job = await reach(world.engine, job_id, JobState.DONE, JobState.FAILED)
+    assert job.state == JobState.DONE, job.why
+    assert "For your numbers: 18.00" in (job.summary or "") and "you told me" in (job.summary or "")
+
+
+async def test_a_job_whose_value_is_never_settled_is_not_done(world: World) -> None:
+    disagreeing(world)
+    job_id = world.engine.submit("split a bill of 90").id
+    await reach(world.engine, job_id, JobState.QUESTION)
+    world.engine.answer(job_id, "whatever is usual")
+    job = await reach(world.engine, job_id, JobState.DONE, JobState.FAILED)
+    assert job.state == JobState.FAILED
+    assert "no value for people" in (job.why or "")
+    assert len(world.told("question_asked")) == 1
+
+
+async def test_a_value_only_the_owner_knows_is_asked_for_without_searching_again(
+    world: World,
+) -> None:
+    world.script.plan = plan(asked='{"total": 90}', builders=1)
+    world.script.search = BLOGS
+    world.script.settlings = [settling(web=False)]
+    job_id = world.engine.submit("split a bill of 90").id
+    await reach(world.engine, job_id, JobState.QUESTION)
+    assert len(world.finder.queries) == 1
+    await world.engine.stop(job_id)
+
+
+async def test_disagreeing_sources_are_settled_for_a_fact_that_is_not_money(world: World) -> None:
+    example = {
+        "input_json": json.dumps({"version": "1.0"}),
+        "error": False,
+        "expected_json": json.dumps("1.0"),
+        "rule": 1,
+    }
+    world.script.plan = plan(
+        needs_web=True,
+        builders=1,
+        function="newest",
+        inputs=[{"name": "version", "type": "string", "meaning": "the newest release of Tool"}],
+        rules=["The version given is returned."],
+        chosen=[],
+        looked_up=["version"],
+        examples=[example],
+    )
+    world.script.programs = ["def newest(version):\n    return version"]
+    world.script.cases = [example]
+    old = page("https://a.example", "Tool 3.1 is the newest")
+    new = page("https://tool.example", "Tool 3.2 is out")
+    first = found("3.1", old.url, quote="Tool 3.1 is the newest")
+    second = found("3.2", new.url, "2020-05-01", quote="Tool 3.2 is out")
+    world.script.searches = [(old, page("https://b.example", "Tool 3.2 is out")), (old, new)]
+    world.script.settlings = [
+        settling(first, second | {"url": "https://b.example"}, name="version"),
+        settling(first, second | {"official": True}, name="version"),
+    ]
+    job = await world.finish("What is the newest version of Tool?")
+    assert job.state == JobState.DONE, job.why
+    assert len(world.finder.queries) == 2
+    summary = job.summary or ""
+    assert "3.2" in summary.split("version = ")[0]
+    for part in ("version = 3.2", "https://tool.example", "2020-05-01"):
+        assert part in summary

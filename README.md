@@ -34,6 +34,12 @@ the swarm.
   exact case. A passing program is kept in memory with its contract and cases, found again, improved
   and tested again. A program with a rate or price written into it is not saved: the number has
   to be passed in. The check is strict, so a harmless constant such as 365 also stops a save.
+- **Settling facts.** A price, version, date, rule or number your request does not give is weighed
+  across the pages found, and each value needs the page's own words behind it. If
+  they disagree or none gives it, a Scout looks again with a sharper question, twice at most, and
+  then you are asked, with each value and its source. A used value is shown with its link, date and
+  reason. Which page is the official one is the model's judgement; no site or rate is built in.
+  A job whose question got no answer is not marked done.
 - **Why a job failed** leads with what stopped it, then what else went wrong.
 - A daily limit on model spend, $2 at list price unless you change it.
 - `orbit serve`, `ask`, `settings` and `connectors`, and an HTTP API.

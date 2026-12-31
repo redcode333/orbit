@@ -13,6 +13,10 @@ def in_words(event: Event) -> str:
     data = {name: _plain(value) for name, value in event.data.items() if value is not None}
     who = data.get("name") or data.get("helper") or data.get("role") or "Orbit"
     who = who[:1].upper() + who[1:]
+    if event.kind == "question_asked":
+        # Every value and its source has to be read, so lines and length are kept.
+        lines = str(event.data.get("text", "")).splitlines()
+        return f"{who}: asks you: " + "\n    ".join(_plain(line) for line in lines[:12])
     state, text = data.get("state", ""), data.get("text", "")
     match event.kind:
         case "job_created":
@@ -30,8 +34,8 @@ def in_words(event: Event) -> str:
             said = "handed over its result" if data.get("type") == "result" else f"noted: {text}"
         case "finding_passed":
             said = f"was given finding {data.get('finding')} from {data.get('sender')}"
-        case "question_asked":
-            said = f"asks you: {text}"
+        case "settled":
+            said = f"settled: {text}"
         case "question_answered":
             said = f"you answered: {text}"
         case "model_called":

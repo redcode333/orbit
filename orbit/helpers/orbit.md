@@ -36,6 +36,9 @@ is an impossible input. Keep the numbers small.
   input_json: a JSON object of the keyword arguments. error: true if it raises ValueError.
   expected_json: the exact JSON returned, or an empty string. rule: the rule that decides it.
 
+looked_up: the names of the inputs whose value is a fact to be looked up, such as a current price,
+rate, version, date, limit or rule. Each is a single value (a number, text or true/false), a required
+input, and left out of asked unless a page showed it. Empty if the request gives everything.
 needs_web: true only if the answer depends on something that must be looked up, such as a current
 price, a law or how a real service behaves. Arithmetic and logic need nothing.
 questions: the different things to look up, one for each scout asked for.

@@ -2,11 +2,13 @@
 
 from orbit.contract import Case
 from orbit.models import Frozen
+from orbit.search import Page
 
 
 class Facts(Frozen):
     facts: str
     links: str
+    pages: tuple[Page, ...] = ()
 
 
 class Built(Frozen):

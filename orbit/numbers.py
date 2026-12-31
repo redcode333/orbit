@@ -72,6 +72,11 @@ def untraced(asked: str, *texts: str) -> list[str]:
     return _unseen(_numbers(json.loads(asked)), texts)
 
 
+def written(text: str) -> list[float]:
+    """Every number written in the text."""
+    return [float(found.replace(",", "")) for found in WRITTEN.findall(text)]
+
+
 def built_in(rules: Sequence[str], *texts: str) -> list[str]:
     """Numbers the program would use by itself that none of the texts holds."""
     used = [
@@ -85,7 +90,7 @@ def built_in(rules: Sequence[str], *texts: str) -> list[str]:
 
 
 def _unseen(numbers: list[float], texts: Sequence[str]) -> list[str]:
-    seen = {float(found.replace(",", "")) for text in texts for found in WRITTEN.findall(text)}
+    seen = {number for text in texts for number in written(text)}
     return [f"{n:g}" for n in dict.fromkeys(numbers) if n and n not in seen]
 
 

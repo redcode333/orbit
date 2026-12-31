@@ -51,16 +51,27 @@ class Contract(Frozen):
     chosen: tuple[int, ...] = ()
     # The request's own numbers, as the function's arguments in JSON. Empty if it gave none.
     asked: str = ""
+    # For each number that had to be settled: its value, where it is from and why.
+    sources: tuple[str, ...] = ()
+    # Inputs that hold a fact to be looked up.
+    looked_up: tuple[str, ...] = ()
 
     def numbers_missing(self) -> list[str]:
         """Numbers the function takes that the request's arguments lack."""
         if not self.asked:
             return []
         have = set(json.loads(self.asked))
+        return [f.name for f in self.numbers() if f.name not in have]
+
+    def unfilled(self) -> list[str]:
+        """What an answer cannot be given without and the arguments lack."""
+        have = set(json.loads(self.asked or "{}"))
+        numbers = self.numbers_missing()
+        return numbers + [n for n in self.looked_up if n not in have and n not in numbers]
+
+    def numbers(self) -> list[Field]:
         kinds = ("number", "int", "float", "decimal")
-        return [
-            f.name for f in self.inputs if f.name not in have and f.type.lower().startswith(kinds)
-        ]
+        return [f for f in self.inputs if f.type.lower().startswith(kinds)]
 
     def signature(self) -> str:
         return f"{self.function}({', '.join(f.name for f in self.inputs)})"

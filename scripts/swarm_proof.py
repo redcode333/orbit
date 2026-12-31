@@ -1,6 +1,7 @@
 """Run one proof job on a freshly started Orbit and report what happened.
 
 uv run python -m scripts.swarm_proof A      # or B, D, E or F
+Add --no-answer to leave Orbit's questions for the owner.
 """
 
 import asyncio
@@ -137,7 +138,9 @@ def report(name: str, job_id: str, out: Path) -> None:
     print(f"finished at {datetime.now():%H:%M:%S}", flush=True)
 
 
-async def reply() -> str:
+async def reply() -> str | None:
+    if "--no-answer" in sys.argv:
+        return None
     print("  (answering for the owner: choose what is usual)", flush=True)
     return "Choose what is most usual, write it down as a rule and carry on."
 

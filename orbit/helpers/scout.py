@@ -26,4 +26,6 @@ class Scout:
             return Failed(why="the search gave no links, so nothing can be trusted")
         facts = "\n\n".join(f"{p.title} ({p.url})\n{p.content}" for p in pages)
         links = "\n".join(page.url for page in pages)
-        return Done(result=Facts(facts=facts, links=links).model_dump_json(), evidence=links)
+        return Done(
+            result=Facts(facts=facts, links=links, pages=pages).model_dump_json(), evidence=links
+        )

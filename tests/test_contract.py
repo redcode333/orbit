@@ -74,3 +74,20 @@ def test_comments_and_docstrings_are_removed() -> None:
     code = '"""why"""\ndef f():\n    """because"""\n    return 1  # trust me'
     cleaned = without_comments(code)
     assert "why" not in cleaned and "because" not in cleaned and "trust" not in cleaned
+
+
+def test_only_text_that_had_to_be_looked_up_counts_as_missing() -> None:
+    contract = Contract(
+        function="f",
+        inputs=(
+            Field(name="version", type="string", meaning="the newest release"),
+            Field(name="style", type="string", meaning="how to write it, optional"),
+            Field(name="count", type="integer", meaning="how many"),
+        ),
+        output="",
+        rules=(),
+        examples=(),
+        asked='{"other": 1}',
+        looked_up=("version",),
+    )
+    assert contract.unfilled() == ["count", "version"]
