@@ -293,7 +293,8 @@ def view(events: Sequence[Event], public: bool = True) -> dict[str, Any]:
     made = _View(public)
     for event in events:
         made.read(event)
-    return made.result()
+    # A page keeps whichever it has of two views with the higher number: replies can cross.
+    return {**made.result(), "seq": events[-1].id if events else 0}
 
 
 def replay(events: Sequence[Event]) -> dict[str, Any]:

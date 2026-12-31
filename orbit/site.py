@@ -12,7 +12,7 @@ import json
 import logging
 import secrets
 import time
-from collections import Counter, deque
+from collections import deque
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -45,6 +45,7 @@ VISITOR_SECONDS = 400 * 24 * 3600
 # Sent by the pages with anything that changes something. Another site cannot send it for you.
 PAGE_HEADER = "x-orbit"
 SHOWN_JOBS = 8
+KEEPALIVE_SECONDS = 10
 RESTING = FINISHED_JOBS | {JobState.WAITING_FOR_YOU}
 SAFE_HEADERS = [
     (
@@ -209,7 +210,8 @@ def add_site(
 ) -> None:
     options = options or SiteOptions()
     sessions = Sessions(owner_key)
-    streams: Counter[str] = Counter()
+    # The open streams of each address, oldest first.
+    streams: dict[str, list[object]] = {}
     expected = f"Bearer {owner_key}".encode()
     api = APIRouter(prefix="/api")
 
@@ -364,32 +366,45 @@ def add_site(
 
     # What changes
 
-    async def changes(who: Caller, after: int) -> AsyncIterator[str]:
+    async def changes(who: Caller, after: int, mine_: object) -> AsyncIterator[str]:
         """Every job of this caller's, then each one again whenever what it shows changes."""
         sent: dict[str, str] = {}
+
+        def news(job: dict[str, Any]) -> str:
+            # The number moves with every event, whether or not anything shown did.
+            said = json.dumps({k: v for k, v in job.items() if k != "seq"})
+            if sent.get(job["id"]) == said:
+                return ""
+            sent[job["id"]] = said
+            return f"data: {json.dumps(job)}\n\n"
+
         try:
             for job in reversed(recent(who)):
-                sent[job["id"]] = json.dumps(job)
-                yield f"data: {sent[job['id']]}\n\n"
+                yield news(job)
             yield "event: ready\ndata: {}\n\n"
-            async for event in engine.follow(after):
+            async for event in engine.follow(after, KEEPALIVE_SECONDS):
+                if mine_ not in streams.get(who.origin, ()):
+                    return
                 if event is None:
                     yield ": still here\n\n"
-                elif engine.whose(event.job_id) == who.visitor:
-                    now = json.dumps(shown(event.job_id, who))
-                    if sent.get(event.job_id) != now:
-                        sent[event.job_id] = now
-                        yield f"data: {now}\n\n"
+                elif engine.whose(event.job_id) == who.visitor and (
+                    said := news(shown(event.job_id, who))
+                ):
+                    yield said
         finally:
-            streams[who.origin] -= 1
+            if mine_ in (held := streams.get(who.origin, [])):
+                held.remove(mine_)
 
     @api.get("/feed")
     async def feed(who: Annotated[Caller, Depends(caller)]) -> StreamingResponse:
-        if streams[who.origin] >= limits.web.streams_per_address:
-            raise HTTPException(429, "Too many open panels. Close one.")
-        streams[who.origin] += 1
+        # A closed page is only noticed when something is next sent to it, so rather than turn a
+        # reload away, the oldest stream of this address is ended.
+        held = streams.setdefault(who.origin, [])
+        del held[: max(0, len(held) + 1 - limits.web.streams_per_address)]
+        this = object()
+        held.append(this)
         response = StreamingResponse(
-            changes(who, engine.last_event()),
+            changes(who, engine.last_event(), this),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )

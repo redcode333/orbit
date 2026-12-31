@@ -32,7 +32,7 @@ class WebLimits(BaseModel):
     body_bytes: int = Field(default=32_000, ge=1000)
     requests_per_minute: int = Field(default=120, ge=1)
     logins_per_minute: int = Field(default=5, ge=1)
-    streams_per_address: int = Field(default=4, ge=1)
+    streams_per_address: int = Field(default=8, ge=1)
 
 
 class Hosted(BaseModel):

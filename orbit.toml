@@ -52,7 +52,7 @@ request_characters = 2000
 body_bytes = 32000
 requests_per_minute = 120
 logins_per_minute = 5
-streams_per_address = 4
+streams_per_address = 8
 
 # Used instead of the numbers above when Orbit runs on its own Sprite.
 [hosted]

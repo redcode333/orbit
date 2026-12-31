@@ -35,6 +35,8 @@ const jobs=new Map();
 const NAMES=['scout','builder','breaker'];
 const RUNNING=['queued','planning','working','checking'];
 const stOf=j=>!j?'off':RUNNING.includes(j.state)?'work':j.state==='question'||j.state==='waiting_for_you'?'need':j.state==='done'?'done':j.state==='failed'?'bad':'off';
+/* Keeps the newer of what it has and what just arrived. */
+function take(j){const old=jobs.get(j.id);if(old&&old.seq>j.seq)return old;jobs.set(j.id,j);return j}
 const job=()=>rp?rp.job:jobs.get(cur)||null;
 const newest=()=>[...jobs.values()].reverse();
 /* The team as the settings have it, asleep, for when no job is on screen. */
@@ -107,11 +109,11 @@ function foot(j){
 function open_job(id){note='';limited=false;cur=id;draft=false;shut();ui()}
 async function post(what,body){
   const id=cur;note='';
-  try{jobs.set(id,await api('POST',`/api/jobs/${id}/${what}`,body))}catch(e){note=e.message}
+  try{take(await api('POST',`/api/jobs/${id}/${what}`,body))}catch(e){note=e.message}
   ui()}
 async function begin(text){
   note='';limited=false;$('#go').disabled=true;
-  try{const made=await api('POST','/api/jobs',{request:text});jobs.delete(made.id);jobs.set(made.id,made);cur=made.id;draft=false;$('#q').value='';await whoami()}
+  try{const made=await api('POST','/api/jobs',{request:text});take(made);cur=made.id;draft=false;$('#q').value='';await whoami()}
   catch(e){note=e.message;limited=!!e.replay;cur='';draft=false;if(e.replay)me.replay=true}
   ui();if(limited&&!job())act([['Watch the replay',watch]])}
 async function whoami(){try{me=await api('GET','/api/me')}catch{}}
@@ -205,10 +207,12 @@ function connect(){
   const s=feedSource=new EventSource('/api/feed');
   s.onmessage=e=>{const j=JSON.parse(e.data),old=jobs.get(j.id);
     if(old){const fresh=j.messages.slice(old.messages.length);if(fresh.some(m=>m.who===5))fly(0);if(!view&&fresh.length&&j.id===cur)$('#nw').classList.add('new')}
-    jobs.set(j.id,j);if(ready&&!rp)ui();
+    take(j);if(ready&&!rp)ui();
     if(old&&RUNNING.includes(old.state)&&!RUNNING.includes(j.state))whoami().then(()=>ui())};
   s.addEventListener('ready',()=>{const first=!ready;ready=true;if(first&&!rp){const busy=newest().find(x=>['work','need'].includes(stOf(x)));cur=busy?busy.id:''}if(!rp)ui()});
-  s.onerror=()=>{if(s.readyState===2){feedSource=null;note='Lost the connection. Reload the page.';ui()}}}
+  s.onopen=()=>{if(note===LOST){note='';ui()}};
+  s.onerror=()=>{if(s.readyState===2){feedSource=null;note=LOST;ui();setTimeout(connect,8000)}}}
+const LOST='Lost the connection. Trying again.';
 function disconnect(){feedSource&&feedSource.close();feedSource=null}
 /* A hidden page lets go after a while, so that an idle Orbit can sleep. */
 let away=0;document.addEventListener('visibilitychange',()=>{clearTimeout(away);if(document.hidden)away=setTimeout(disconnect,120000);else connect()});
