@@ -281,3 +281,5 @@ Every request needs the header `Authorization: Bearer <owner key>`.
 
 After a restart, unfinished jobs are marked stopped with "Orbit restarted". A job that is
 `waiting_for_you` is kept, because it needs no helpers, only your decision.
+
+Made to run one small team.
