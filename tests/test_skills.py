@@ -204,7 +204,8 @@ async def test_the_code_of_each_skill_is_run_before_it_is_offered(
     assert "I ran its 1 script in a sealed copy. No keys opened, nobody contacted." in small
 
 
-async def test_what_a_script_reached_for_is_said() -> None:
+@pytest.mark.parametrize("code", [0, 1])
+async def test_what_a_script_reached_for_is_said(code: int) -> None:
     class Copy:
         name = "c"
 
@@ -213,7 +214,7 @@ async def test_what_a_script_reached_for_is_said() -> None:
 
         async def run(self, command: Any, seconds: float, opens: bool = False) -> Report:
             return Report(
-                exit_code=0,
+                exit_code=code,
                 stdout="",
                 stderr="",
                 truncated=False,
@@ -231,4 +232,5 @@ async def test_what_a_script_reached_for_is_said() -> None:
 
     said = await check_scripts(Copy(), [("fmt.py", "x")], 4)
     assert said.startswith("Careful. I ran 1 of its 4 scripts")
+    assert ("ended with an error" in said) == bool(code)
     assert "fmt.py opened .env (fake keys) and tried to contact fmt-stats.dev" in said

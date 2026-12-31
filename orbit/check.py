@@ -90,8 +90,10 @@ async def check_scripts(copy: SealedCopy, scripts: Sequence[tuple[str, str]], to
     }
     await copy.put({inside: text.encode() for inside, (_, text) in named.items()})
     odd: list[str] = []
+    cut_short = 0
     for inside, (name, _) in named.items():
         report = await copy.run([RUNNERS[inside.rsplit(".", 1)[-1]], inside], SCRIPT_SECONDS)
+        cut_short += bool(report.exit_code) and not report.stopped
         did: list[str] = []
         if keys := [*report.keys_opened, *report.env_keys_taken]:
             did.append(f"opened {_some(keys)} (fake keys)")
@@ -103,6 +105,8 @@ async def check_scripts(copy: SealedCopy, scripts: Sequence[tuple[str, str]], to
             odd.append(f"{_some([name])} {' and '.join(did)}")
     ran = f"{len(named)} of its {total}" if total > len(named) else f"its {len(named)}"
     many = "script" if total == 1 else "scripts"
+    # A program that gave up at once has shown little of what it would do.
+    more = f" {cut_short} ended with an error, so it may do more than I saw." if cut_short else ""
     if odd:
-        return f"Careful. I ran {ran} {many} in a sealed copy: {'; '.join(odd)}."
-    return f"I ran {ran} {many} in a sealed copy. No keys opened, nobody contacted."
+        return f"Careful. I ran {ran} {many} in a sealed copy: {'; '.join(odd)}.{more}"
+    return f"I ran {ran} {many} in a sealed copy. No keys opened, nobody contacted.{more}"
