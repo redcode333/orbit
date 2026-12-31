@@ -216,11 +216,11 @@ class Frame(QWidget):
         app.installEventFilter(self)
 
     def size_wanted(self) -> tuple[int, int]:
-        saved = settings().value("size")
+        saved = settings().value("panel size")
         if isinstance(saved, QSize):
             return saved.width(), saved.height()
         room = QGuiApplication.primaryScreen().availableGeometry().height()
-        return 400, min(720, room - 40)
+        return 400, min(620, room - 40)
 
     def place(self, under: QRect) -> QRect:
         """Hanging from where the pill is, at the size it was last left."""
@@ -228,7 +228,7 @@ class Frame(QWidget):
         return on_screen(QRect(under.center().x() - width // 2, under.top(), width, height))
 
     def remember(self) -> None:
-        settings().setValue("size", self.size())
+        settings().setValue("panel size", self.size())
 
     def _point(self, shape: Qt.CursorShape | None) -> None:
         if self._pointing:

@@ -23,14 +23,13 @@ const HAT=['',`<path d="M-13 -9.500a13 11 0 0 1 26 0z" fill="#ffb648"/><path d="
 const body=(k,f)=>`<circle r="17" fill="${K[k].c}"/><path d="M-13.500 9.500a17 17 0 0 0 27 0q-6 -3 -13 -.8t-14 .8z" fill="${K[k].d}" opacity=".75"/>${HAT[k]}<g class="fc"><g class="${f==='caught'?'sh':''}">${FACE[f]}</g></g>${HAND(f)[k]}`;
 $('#lg').innerHTML=[['idle','asleep',0],['work','working',1],['found','found it',0],['stuck','stuck',1],['caught','broke it',2],['need','needs you',3],['done','done',1]].map(([f,t,k])=>`<div><svg viewBox="-26 -26 52 50">${body(k,f)}</svg>${t}</div>`).join('');
 const CX=186,CY=130,sky=$('#sky');
-sky.innerHTML=K.slice(0,3).map(k=>`<ellipse class="rg" cx="${CX}" cy="${CY}" rx="${k.r*1.300}" ry="${k.r*.86}"/>`).join('')+`<g id="hs"></g><g transform="translate(${CX} ${CY}) scale(1.500)"><g id="of"></g></g><circle id="mn" r="4.500" fill="#ffb648"/><g id="docks"></g><g id="pks"></g>`;
+sky.innerHTML=K.slice(0,3).map(k=>`<ellipse class="rg" cx="${CX}" cy="${CY}" rx="${k.r*1.300}" ry="${k.r*.86}"/>`).join('')+`<g id="hs"></g><g transform="translate(${CX} ${CY}) scale(1.500)"><g id="of"></g></g><circle id="mn" r="4.500" fill="#ffb648"/><g id="pks"></g>`;
 const DK=[['Pinecone','What Orbit has learned','Helpers read it before they build.','#c9b8ff','M-1.500 -8c-5 -2.500 -9.500 1.500 -7.500 5c-3 2 -2 7 1.500 7c1 4 6 4.500 6 1zM1.500 -8c5 -2.500 9.500 1.500 7.500 5c3 2 2 7 -1.500 7c-1 4 -6 4.500 -6 1z',true]].filter(d=>d[5]).map(([n,j,d,c,p,on])=>({n,j,d,c,p,on,x:186,y:288}));
 let dsel=null,pk=[];
 const icon=(d,q=1)=>`<path d="${d.p}" stroke="${d.c}" transform="scale(${q})"/>`;
-function docks(){$('#docks').innerHTML=DK.map((d,i)=>`<g class="dk${d.on?'':' off'}" data-i="${i}" role="button" tabindex="0" aria-label="${d.n}: ${d.on?'connected':'coming'}" transform="translate(${d.x} ${d.y})"><rect x="-22" y="-22" width="44" height="44" rx="15"/><g class="ic2">${icon(d)}</g><text y="37">${d.on?d.n:d.n+' · coming'}</text></g>`).join('')}
 function dshut(){$('#dc').classList.remove('on');dsel=null}
 /* A dot travels between memory and Orbit when something is really read or saved. */
-function fly(back){if(still||document.hidden)return;const g=document.createElementNS('http://www.w3.org/2000/svg','g');g.innerHTML=`<circle r="11" fill="#fff"/><path d="${DK[0].p}" fill="none" stroke="#211d49" stroke-width="2.400" stroke-linecap="round" stroke-linejoin="round" transform="scale(.6)"/>`;$('#pks').append(g);const e=$('.dk[data-i="0"]');e.classList.add('use');setTimeout(()=>e.classList.remove('use'),1500);pk.push({g,i:0,back,t:0})}
+function fly(){const b=$('#brain');if(still||document.hidden)return;b.classList.add('use');setTimeout(()=>b.classList.remove('use'),1500)}
 
 let me={owner:false,visitors:false,replay:false},team={roles:{},models:[],always_all:false};
 let live=[],sel=null,spd=.1,moon=0,last=0,over=false,st='off';
@@ -172,9 +171,9 @@ $('#who').onclick=e=>{const b=e.target.closest('button');if(!b)return;const w=+b
 const setView=v=>{view=v;shut();dshut();$('#w').classList.toggle('board',!!v);$('#vh').setAttribute('aria-pressed',!v);$('#vb').setAttribute('aria-pressed',!!v);if(v){$('#nw').classList.remove('new');feed(true)}ui()};
 $('#vh').onclick=()=>setView(0);$('#vb').onclick=()=>setView(1);
 
-docks();
 async function dopen(i){fan(false);shut();const d=dsel=DK[i];$('#dn').textContent=d.n+(d.on?'':' · coming');$('#dd').textContent=d.d;$('#dt').hidden=true;$('#dw').hidden=true;
-  const e=$('#dc'),x=d.x/372*$('#w').clientWidth,w=268,l=Math.max(12,Math.min($('#w').clientWidth-w-12,x-w/2));e.style.left=l+'px';e.style.setProperty('--ax',(x-l)+'px');e.style.top='auto';e.style.bottom=($('#w').clientHeight-48-(d.y-30)/372*$('#w').clientWidth)+'px';e.classList.add('on');
+  /* The card drops from the header, where its button is. */
+  const e=$('#dc');e.style.left=Math.max(12,$('#w').clientWidth-268-12)+'px';e.style.top='52px';e.style.bottom='auto';e.classList.add('on');
   if(!d.on||rp)return;
   $('#dd').textContent='Looking…';
   try{const m=await api('GET','/api/memory');if(dsel!==d)return;remembered(m)}
@@ -194,7 +193,6 @@ function remembered(m){
         try{await api('DELETE',`/api/memory/${x.kind}/${x.id}`);row.remove()}catch(err){b.disabled=false;b.textContent=err.message}};
       row.append(b)}
     P.append(row)})}
-$('#docks').onclick=e=>{const g=e.target.closest('.dk');g&&dopen(+g.dataset.i)};$('#docks').onkeydown=e=>{const g=e.target.closest('.dk');if(g&&(e.key==='Enter'||e.key===' ')){e.preventDefault();dopen(+g.dataset.i)}};addEventListener('pointerdown',e=>{if(dsel&&!e.target.closest('#dc,.dk'))dshut()});
 
 $('#cx').onclick=()=>save();$('#sm').onclick=()=>save();
 $('#rm').onclick=()=>{const h=sel;if(!h||h.k===3)return;const role=NAMES[h.k],n=team.roles[role].count;shut();if(n>1)change('/api/team/'+role,{count:n-1})};
@@ -281,6 +279,7 @@ $('#out').onclick=async()=>{try{await api('POST','/api/logout')}catch{}location.
 
 let z=1;$('#gr').onpointerdown=e=>{e.target.setPointerCapture(e.pointerId);const y=e.clientY,z0=z;e.target.onpointermove=m=>{z=Math.max(.75,Math.min(1.350,z0+(m.clientY-y)/600));$('#w').style.transform=`scale(${z})`};e.target.onpointerup=()=>e.target.onpointermove=null};
 $('#mi').onclick=()=>{shut();fan(false);$('#w').classList.add('tiny');$('#tn').focus()};$('#tn').onclick=()=>$('#w').classList.remove('tiny');
+$('#brain').onclick=()=>{dsel?dshut():dopen(0)};addEventListener('pointerdown',e=>{if(dsel&&!e.target.closest('#dc,#brain'))dshut()});
 addEventListener('keydown',e=>{if(e.key==='Escape'){$('#in').hidden=true;if(dsel)dshut();else if(sel)shut();else fan(false)}});
 
 place(0);if(!still)requestAnimationFrame(frame);

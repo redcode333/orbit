@@ -36,7 +36,7 @@ html.embed .home{display:none}html.embed main.o{margin:0 auto}
 html.app,html.app body{height:100%;min-height:0;overflow:hidden;background:var(--nv)}
 html.app :is(.home,.lg,.desk,#mi,#gr,#tn,#own){display:none!important}
 html.app .top{cursor:grab;user-select:none}html.app .top :is(button,.seg){cursor:pointer}
-html.app .top .ic{width:32px;height:32px}
+html.app .top .ic{width:30px;height:30px}
 html.app main.o{width:100%;height:100%;margin:0;border-radius:0;box-shadow:none;display:flex;flex-direction:column;overflow:hidden}
 html.app main.o>*{flex:none}
 html.app #sky{max-height:46vh}
@@ -52,7 +52,7 @@ html:not(.embed):not(.app) body{background:#e9ebf0 url(doodles.svg)}
 .o{color:#fff}
 .top .ic,.seg,.act button,#mic,#again,.lk button,.job,#out{background:var(--nv2);border:1px solid var(--edge)}
 .top .ic:hover,.act button:hover,.job:hover{background:#2b2e34}
-.top{padding-left:12px}.top .ic{width:32px;height:32px;margin-left:2px}.seg{margin-right:2px}.seg button{padding:0 10px}.ttl b{font-size:17px}
+.top{padding-left:12px}.top .ic{width:30px;height:30px;margin-left:1px}.seg{margin-right:1px}.seg button{padding:0 8px}.ttl b{font-size:15px}
 .job{margin-bottom:5px}.job[aria-pressed=true]{background:#2b2e34;border-color:#5b606b}
 .act button:first-child,#inf button,#dc #dw{background:#ffb648;border-color:#ffb648;color:#111214}
 #add{background:var(--nv2);border:1px solid #6b7180}#add svg{stroke:#fff}
@@ -73,3 +73,7 @@ html.app main.o{background:var(--nv);border-radius:22px}
 html.app #fx{border-radius:22px 22px 0 0}
 html.app.docked main.o{border-radius:0 0 22px 22px}
 html.app.docked #fx{border-radius:0}
+/* Memory is opened from the header. The mark lights while something is read or saved. */
+.top #brain svg{width:18px;height:18px}
+.top #brain.use{border-color:#ffb648;color:#ffb648}
+#dc i{display:none}
