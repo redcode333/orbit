@@ -1,8 +1,7 @@
-"""The windows: the planet, the panel, the fading line, and the preview before anything is sent."""
+"""The panel page, the sign-in box, the fading line, and the preview before anything is sent."""
 
 import threading
 import time
-from pathlib import Path
 
 from PySide6.QtCore import QObject, QPoint, QRect, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (
@@ -10,9 +9,7 @@ from PySide6.QtGui import (
     QCursor,
     QDesktopServices,
     QGuiApplication,
-    QIcon,
     QImage,
-    QMouseEvent,
     QPainter,
     QPaintEvent,
     QPen,
@@ -20,7 +17,6 @@ from PySide6.QtGui import (
     QScreen,
 )
 from PySide6.QtNetwork import QNetworkCookie
-from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWebEngineCore import (
     QWebEnginePage,
     QWebEnginePermission,
@@ -40,10 +36,11 @@ from PySide6.QtWidgets import (
 )
 
 from desktop import gesture, picture
+from desktop.art import icon
 from desktop.client import ADDRESS, Client, Refused, save_key, saved_key
+from desktop.island import Island
 from desktop.keys import held
 
-PLANET = str(Path(__file__).with_name("planet.svg"))
 FADE_SECONDS = 2.0
 SIGN_IN_MS = 800
 STYLE = """
@@ -55,15 +52,6 @@ QPushButton {
     background: #ffb648; color: #1d1941; border: 0; border-radius: 14px; padding: 8px 16px; }
 QPushButton:disabled { background: #6d6894; }
 """
-
-
-def icon() -> QIcon:
-    image = QPixmap(64, 64)
-    image.fill(Qt.GlobalColor.transparent)
-    painter = QPainter(image)
-    QSvgRenderer(PLANET).render(painter)
-    painter.end()
-    return QIcon(image)
 
 
 class SignIn(QDialog):
@@ -144,10 +132,6 @@ class Page(QWebEnginePage):
 class Panel(QWebEngineView):
     def __init__(self, client: Client, cookies: dict[str, str]) -> None:
         super().__init__()
-        self.setWindowTitle("Orbit")
-        self.setWindowIcon(icon())
-        room = QGuiApplication.primaryScreen().availableGeometry().height()
-        self.resize(420, min(820, room - 60))
         # Nothing from the panel is left on disk.
         self.profile = QWebEngineProfile(self)
         store = self.profile.cookieStore()
@@ -160,13 +144,12 @@ class Panel(QWebEngineView):
         unasked = QWebEngineSettings.WebAttribute.PlaybackRequiresUserGesture
         self.profile.settings().setAttribute(unasked, False)
         self.setPage(Page(self.profile, client.address, self))
-        # The panel was drawn for a browser tab; a little smaller, all of it fits.
-        self.setZoomFactor(0.85)
+        self.page().setBackgroundColor(QColor("#211d49"))
         self._ready = False
         self._talk_when_ready = False
         self.loadFinished.connect(self._loaded)
         # A moment for the cookie to be stored, or the page would open as a visitor's.
-        home = QUrl(client.address + "/panel")
+        home = QUrl(client.address + "/panel?app")
         QTimer.singleShot(SIGN_IN_MS, lambda: self.load(home))
 
     def _loaded(self, ok: bool) -> None:
@@ -176,59 +159,12 @@ class Panel(QWebEngineView):
             QTimer.singleShot(1500, self.talk)
         self._talk_when_ready = False
 
-    def bring_up(self) -> None:
-        self.showNormal()
-        self.raise_()
-        self.activateWindow()
-
     def talk(self) -> None:
         """The same as pressing the panel's mic button: once to start, once to stop."""
-        self.bring_up()
         if not self._ready:
             self._talk_when_ready = True
             return
         self.page().runJavaScript("document.querySelector('#mic:not([hidden])')?.click()")
-
-
-class Planet(QWidget):
-    """Stays at the top of the screen. Click it for the panel."""
-
-    def __init__(self, panel: Panel) -> None:
-        super().__init__()
-        self.panel = panel
-        flags = Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint
-        self.setWindowFlags(Qt.WindowType.Window | flags)
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        self.setWindowTitle("Orbit")
-        self.setWindowIcon(icon())
-        self.setFixedSize(88, 64)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setToolTip("Orbit. Tap Ctrl + Shift to talk. Hold them and circle to ask.")
-        self._art = QSvgRenderer(PLANET, self)
-        small = "background:#211d49;color:#fff;border:0;border-radius:10px;font:bold 13px;"
-        for y, text, tip, action in (
-            (8, "\u2013", "Minimise", self.showMinimized),
-            (34, "\u00d7", "Close Orbit", QGuiApplication.quit),
-        ):
-            button = QPushButton(text, self)
-            button.setToolTip(tip)
-            button.setStyleSheet(small)
-            button.setGeometry(66, y, 20, 20)
-            button.clicked.connect(action)
-        screen = QGuiApplication.primaryScreen().availableGeometry()
-        self.move(screen.center().x() - 32, screen.top() + 4)
-
-    def paintEvent(self, event: QPaintEvent) -> None:
-        painter = QPainter(self)
-        self._art.render(painter, QRect(0, 0, 64, 64))
-        painter.end()
-
-    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
-        if event.button() == Qt.MouseButton.LeftButton:
-            if self.panel.isVisible() and not self.panel.isMinimized():
-                self.panel.hide()
-            else:
-                self.panel.bring_up()
 
 
 class Trail(QWidget):
@@ -332,14 +268,13 @@ class Orbit(QObject):
         super().__init__()
         self.client = client
         self.panel = Panel(client, cookies)
-        self.planet = Planet(self.panel)
+        self.island = Island(self.panel)
         self.gesture = gesture.Gesture()
         self.trails: list[Trail] = []
         self.preview: Preview | None = None
         self._timer = QTimer(self)
         self._timer.timeout.connect(self.tick)
         self._timer.start(15)
-        self.planet.show()
 
     def tick(self) -> None:
         ctrl, shift, other = held()
@@ -347,6 +282,7 @@ class Orbit(QObject):
         found = self.gesture.step(ctrl, shift, other, (at.x(), at.y()), time.monotonic())
         self._draw(at)
         if isinstance(found, gesture.Tap):
+            self.island.unfold()
             self.panel.talk()
         elif isinstance(found, gesture.Circle):
             self._clear()

@@ -3,6 +3,8 @@
    the real event stream, or from a recorded one that is clearly labelled as a replay. */
 const P=new URLSearchParams(location.search);
 if(P.has('embed'))document.documentElement.classList.add('embed');
+/* Inside the Windows app the card is the whole window. */
+if(P.has('app'))document.documentElement.classList.add('app');
 const $=q=>document.querySelector(q),EM=document.documentElement.classList.contains('embed'),still=matchMedia('(prefers-reduced-motion:reduce)').matches;
 const INK='#1d1941',K=[{n:'Scout',j:'finds things out',c:'#ffd062',d:'#e9b23a',r:60},{n:'Builder',j:'makes it',c:'#7fd9c4',d:'#54b9a2',r:93},{n:'Breaker',j:'tries to break it',c:'#ff9f8a',d:'#e87860',r:125},{n:'Orbit',c:'#9b96f8',d:'#7a74e0'}];
 const EY=(a,b)=>`<g fill="none" stroke="${INK}" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"><path d="${a}"/><path d="${b}"/></g>`,dot=(r,y=-1)=>`<ellipse class="bl" cx="-5.500" cy="${y}" rx="${r*.85}" ry="${r}" fill="${INK}"/><ellipse class="bl" cx="5.500" cy="${y}" rx="${r*.85}" ry="${r}" fill="${INK}"/>`,mo=d=>`<path d="${d}" fill="none" stroke="${INK}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`,bad=(t,c,f)=>`<g transform="translate(15 -15)"><g class="bd"><circle r="8.500" fill="${c}" stroke="#211d49" stroke-width="2"/>${t}</g></g>`,wh='#fff';
@@ -103,7 +105,8 @@ function foot(j){
   const q=$('#q'),go=$('#go'),asking=!!(j&&j.state==='question'),running=!rp&&!!(j&&stOf(j)==='work');
   const off=!!rp||(!me.owner&&!me.visitors);
   q.disabled=off||running;go.disabled=off;
-  go.textContent=running?'Stop':asking?'Send':'Go';go.className=running?'stop':'';
+  /* Enter sends, so the button is only here to stop a job. */
+  go.hidden=!running;
   q.placeholder=rp?'This is a replay':running?'Working on it':asking?'Your answer':'Tell Orbit what to do';
   q.maxLength=8000;
   $('#add').hidden=!me.owner||!!rp;voiceUi();grow()}
@@ -257,7 +260,7 @@ async function record(){
       const r=await fetch('/api/listen',{method:'POST',headers:{'X-Orbit':'1','Content-Type':kind},body:new Blob(parts,{type:kind})});
       const found=await r.json().catch(()=>({}));
       if(!r.ok)throw new Error(found.detail||'Something went wrong. Try again.');
-      const q=$('#q');note=found.words?'Check the words, then press Go.':'I heard no words.';
+      const q=$('#q');note=found.words?'Check the words, then press Enter.':'I heard no words.';
       if(found.words){q.value=(q.value?q.value+' ':'')+found.words;q.focus();grow()}}
     catch(err){note=err.message}
     ui()};

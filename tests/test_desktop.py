@@ -1,5 +1,8 @@
 """The Windows app's rules: what the two keys mean, what is cut out, and where the key may go."""
 
+import re
+from pathlib import Path
+
 import pytest
 
 from desktop.client import Refused, safe
@@ -74,3 +77,13 @@ def test_only_what_is_inside_the_line_is_kept() -> None:
     assert cut.pixelColor(10, 10) == QColor("red")
     assert cut.pixelColor(90, 90) == QColor("white")
     assert png(cut).startswith(PNG)
+
+
+def test_the_app_logo_is_drawn_from_the_panels_own_shapes() -> None:
+    root = Path(__file__).parents[1]
+    panel = (root / "orbit" / "static" / "panel.js").read_text(encoding="utf-8")
+    logo = (root / "desktop" / "planet.svg").read_text(encoding="utf-8")
+    shapes = re.findall(r' d="([^"]+)"', logo)
+    assert len(shapes) == 5  # shade, two eyes, mouth, ring
+    for shape in shapes:
+        assert shape in panel

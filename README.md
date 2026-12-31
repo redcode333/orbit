@@ -67,7 +67,7 @@ page and the panel.
 
 ## The Windows app
 
-A small planet sits at the top of your screen. Click it for the panel. It is for the owner: it
+A small planet sits at the top of your screen and opens into the panel. It is for the owner: it
 signs in to your own Orbit with your owner key.
 
 1. Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and
@@ -79,10 +79,13 @@ signs in to your own Orbit with your owner key.
    Sprite, `uv run python scripts/deploy.py key` copies the key to the clipboard.
 
 - **Talk:** tap Ctrl + Shift (both, released quickly). Tap again to stop. The words appear in the
-  panel's box to fix; press Go.
+  panel's box to fix; press Enter.
 - **Shortcuts still work:** any other key pressed with Ctrl + Shift is left alone. If your computer
   switches keyboard language on Ctrl + Shift, a tap will do both.
-- The buttons beside the planet minimise it or close Orbit.
+- **The planet** rests at the top of the screen. Click it and it opens into the panel; drag it to
+  move it. Point at it for minimise and close.
+- **The panel** moves by the strip at its top and resizes from any edge or corner. Both remember
+  where you left them.
 
 For an Orbit somewhere else, add `--address https://...`.
 
