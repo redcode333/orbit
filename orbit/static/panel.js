@@ -69,7 +69,7 @@ function ui(){
   sync(j?j.helpers:idleTeam(),j?j.id:'team');
   $('#banner').hidden=!rp;
   if(rp)$('#banner').textContent=`Replay of a real run recorded ${rp.recorded}. No AI is used.`;
-  $('#say').textContent=note||(j?j.say:hello());
+  write($('#say'),note||(j?j.say:hello()));
   buttons(j);list();foot(j);
   if(view)feed()}
 function hello(){

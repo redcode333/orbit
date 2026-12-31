@@ -221,7 +221,8 @@ class _View:
             case "question":
                 self.say = "Orbit has a question"
             case "done":
-                self.say = "Done"
+                # The reply itself, so that it is read without opening the Board.
+                self.say = summary or "Done"
                 self.post(ORBIT, summary or "Done.")
             case "waiting_for_you":
                 self.say = "Ready." if self.public else "Ready. Keep it?"
