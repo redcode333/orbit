@@ -42,7 +42,7 @@ on the live site. You need no account to watch a real job or run a few small one
 | **Fixes, ready to merge** | It shows you the change, then opens the pull request. Merging is always yours |
 | **It learns** | Programs that pass and lessons from what failed are kept in Pinecone, ready for the next job |
 
-**12 sealed computers** made, checked, used and deleted in **27 seconds** · **528 automatic tests** passing ·
+**12 sealed computers** made, checked, used and deleted in **27 seconds** · **530 automatic tests** passing ·
 **0 service keys** stored in Orbit
 
 **Just added:** checking a PDF for hidden content, and saving results as an Excel file. Both are built and

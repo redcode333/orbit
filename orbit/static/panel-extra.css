@@ -114,3 +114,4 @@ html.app main.o>#chats{flex:1 1 0;min-height:0;height:auto}
 .who button[aria-pressed=false]{opacity:.3}
 .who button:hover{transform:translateY(-2px)}
 .who svg{width:30px;height:30px}
+.home a{color:inherit;margin-right:16px}.home a:last-child{margin-right:0}
