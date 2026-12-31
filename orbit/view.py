@@ -279,7 +279,9 @@ class _View:
                 made["title"] = f"{'With' if tried.trial == 'with' else 'Without'} the skill"
                 if tried.trial == "with":
                     made |= {"button": "Keep this skill", "reply": "keep"}
-            self.tries.append(made)
+            # In the order of the Builders, whichever finished first.
+            self.tries.append(made | {"by": tried.name})
+            self.tries.sort(key=lambda one: one.get("by", ""))
             self.post(BUILDER, f"My try: {made['title']}.", name=name)
         elif role == Role.BUILDER and (built := _parsed(Built, text)):
             detail = self.text(built.changed) + "\n\n" + built.program
