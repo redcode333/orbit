@@ -37,6 +37,7 @@ from orbit.models import Event
 from orbit.states import FINISHED_JOBS, JobState
 from orbit.store import UnknownJob
 from orbit.view import replay, view
+from orbit.voice import MOST_AUDIO, MOST_SPOKEN, Voice, VoiceError
 
 STATIC = Path(__file__).parent / "static"
 REPLAY = Path(__file__).parent / "replay.json"
@@ -52,6 +53,7 @@ SAFE_HEADERS = [
     (
         b"content-security-policy",
         b"default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+        b"media-src 'self' blob:; "
         b"frame-ancestors 'self'; base-uri 'none'; form-action 'self'",
     ),
     (b"x-content-type-options", b"nosniff"),
@@ -152,7 +154,8 @@ class Guard:
                 return
             body += message.get("body", b"")
             more = message.get("more_body", False)
-            if len(body) > self.limits.body_bytes:
+            # A recording is larger than anything typed.
+            if len(body) > (MOST_AUDIO if path == "/api/listen" else self.limits.body_bytes):
                 await JSONResponse({"detail": "That is too long."}, 413)(scope, receive, safely)
                 return
         sent = False
@@ -203,6 +206,10 @@ class Sessions:
 MOST_SHOWN = 30
 
 
+class Spoken(BaseModel):
+    text: str = Field(min_length=1)
+
+
 def add_site(
     app: FastAPI,
     engine: Engine,
@@ -211,6 +218,7 @@ def add_site(
     brain: Brain | None = None,
     memory: Memory | None = None,
     options: SiteOptions | None = None,
+    voice: Voice | None = None,
 ) -> None:
     options = options or SiteOptions()
     sessions = Sessions(owner_key)
@@ -269,6 +277,7 @@ def add_site(
     def me_of(who: Caller) -> dict[str, Any]:
         said: dict[str, Any] = {"owner": who.owner, "visitors": options.visitors}
         said["replay"] = REPLAY.is_file()
+        said["voice"] = who.owner and voice is not None
         if not who.owner and options.visitors:
             said["left_today"] = left(who)
             said["per_day"] = limits.visitors.jobs_per_day_each
@@ -491,6 +500,36 @@ def add_site(
         except MemoryDown:
             raise HTTPException(503, "Memory cannot be reached.") from None
         return {"deleted": True}
+
+    # Voice is the owner's. The words come back to be read and sent by hand, so speaking alone
+    # never starts a job or agrees to anything.
+
+    @api.post("/listen")
+    async def listen(
+        request: Request, who: Annotated[Caller, Depends(owner_only)]
+    ) -> dict[str, str]:
+        if voice is None:
+            raise HTTPException(404, "There is no voice here.")
+        kind = request.headers.get("content-type", "")
+        audio = await request.body()
+        if not kind.startswith("audio/") or not audio:
+            raise HTTPException(400, "That was not a recording.")
+        try:
+            return {"words": await voice.hear(audio, kind)}
+        except VoiceError as error:
+            log.warning("listening failed: %s", error)
+            raise HTTPException(502, "I could not make out the recording.") from None
+
+    @api.post("/speak")
+    async def speak(new: Spoken, who: Annotated[Caller, Depends(owner_only)]) -> Response:
+        if voice is None:
+            raise HTTPException(404, "There is no voice here.")
+        try:
+            audio = await voice.speak(new.text[:MOST_SPOKEN])
+        except VoiceError as error:
+            log.warning("speaking failed: %s", error)
+            raise HTTPException(502, "I could not read that aloud.") from None
+        return Response(audio, media_type="audio/mpeg", headers={"Cache-Control": "no-store"})
 
     # The recorded run. It asks no AI: it only reads the file.
 

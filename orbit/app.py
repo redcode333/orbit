@@ -44,6 +44,7 @@ from orbit.models import JobView, Role
 from orbit.paths import data_dir, move_data
 from orbit.search import Tavily
 from orbit.site import SiteOptions, add_site, keep_awake_while_working
+from orbit.voice import Voice
 
 PORT = 8377
 # The port the Sprite's public address leads to.
@@ -105,7 +106,7 @@ def hosted_lab(data: Path, limits: Limits, owner: str) -> Lab:
 @asynccontextmanager
 async def running(
     folder: Path, local_memory: bool, say: Callable[[str], None], hosted: bool = False
-) -> AsyncGenerator[tuple[Engine, Brain, Memory]]:
+) -> AsyncGenerator[tuple[Engine, Brain, Memory, Voice | None]]:
     """Everything Orbit needs: the folder's orbit.toml, and the data folder's .env and database."""
     limits_file = folder / "orbit.toml"
     limits = load_limits(limits_file) if limits_file.is_file() else Limits()
@@ -127,6 +128,8 @@ async def running(
         say(f"search: Tavily, {how}")
         box = Box(found["box"], http) if "box" in found else None
         say(f"files: {'Box, through its connector' if box else 'no Box connector'}")
+        voice = Voice(found["deepgram"], http) if "deepgram" in found else None
+        say(f"voice: {'Deepgram, through its connector' if voice else 'no Deepgram connector'}")
         memory = Memory(await _backend(found, http, local_memory, say), owner)
         lab = hosted_lab(data, limits, owner) if hosted else fly_lab(env, limits, owner)
         scoped = ScopedMemory(memory)
@@ -158,7 +161,7 @@ async def running(
 
             engine.on_yes = agreed
             try:
-                yield engine, brain, memory
+                yield engine, brain, memory, voice
             finally:
                 await engine.close()
         finally:
@@ -168,13 +171,13 @@ async def running(
 async def serve(
     folder: Path, port: int, local_memory: bool, say: Callable[[str], None], hosted: bool = False
 ) -> None:
-    async with running(folder, local_memory, say, hosted) as (engine, brain, memory):
+    async with running(folder, local_memory, say, hosted) as (engine, brain, memory, voice):
         key = owner_key(data_dir())
         limits_file = folder / "orbit.toml"
         limits = load_limits(limits_file) if limits_file.is_file() else Limits()
         app = create_app(engine, key, brain=brain, memory=memory)
         options = SiteOptions(visitors=hosted, public=hosted)
-        add_site(app, engine, key, limits, brain, memory, options)
+        add_site(app, engine, key, limits, brain, memory, options, voice)
         host = "0.0.0.0" if hosted else "127.0.0.1"
         config = uvicorn.Config(
             app,

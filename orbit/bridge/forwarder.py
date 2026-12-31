@@ -14,7 +14,7 @@ from typing import Any
 from urllib.parse import unquote
 
 GATEWAY = "http://sprite.internal/v1/gateway"
-ALLOWED = ("gemini", "anthropic", "openrouter", "openai", "pinecone", "box")
+ALLOWED = ("gemini", "anthropic", "openrouter", "openai", "pinecone", "box", "deepgram")
 # The one custom connector let through, by its name and the only host it may point at.
 SEARCH = "orbit-tavily"
 SEARCH_HOST = "https://api.tavily.com"
@@ -30,6 +30,8 @@ PASSED = (
 MOST = 25_000_000
 # All that is passed on to Box: list a folder, download, make a folder, upload a new file. Nothing
 # that deletes, shares or changes.
+# And to Deepgram: words from speech, and speech from words.
+DEEPGRAM = (("POST", r"/v1/listen"), ("POST", r"/v1/speak"))
 BOX = (
     ("GET", r"/2\.0/folders/\d+/items"),
     ("GET", r"/2\.0/files/\d+/content"),
@@ -109,9 +111,9 @@ class Forwarder(BaseHTTPRequestHandler):
         parts = path.split("/")
         if len(parts) < 4:
             return False
-        if parts[1] == "box":
+        if only := {"box": BOX, "deepgram": DEEPGRAM}.get(parts[1]):
             rest = "/" + "/".join(parts[3:])
-            if not any(self.command == m and re.fullmatch(p, rest) for m, p in BOX):
+            if not any(self.command == m and re.fullmatch(p, rest) for m, p in only):
                 return False
         if self.extra and f"{parts[1]}/{parts[2]}" == self.extra:
             return True
