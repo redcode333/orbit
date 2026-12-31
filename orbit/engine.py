@@ -12,7 +12,17 @@ from orbit.db import Database
 from orbit.events import follow
 from orbit.interfaces import Coordinator, Helper, Lab, Learner
 from orbit.lock import FileLock
-from orbit.models import Event, Failed, FindingKind, JobView, Next, Question, Role, TaskSpec
+from orbit.models import (
+    Decision,
+    Event,
+    Failed,
+    FindingKind,
+    JobView,
+    Next,
+    Question,
+    Role,
+    TaskSpec,
+)
 from orbit.runner import HelperRun, clean, run_task
 from orbit.slots import FairSlots
 from orbit.states import FINISHED_TASKS, JobState, TaskState
@@ -164,14 +174,16 @@ class Engine:
         except BaseException as error:
             raise CoordinatorFailed(f"{type(error).__name__}: {error}") from error
 
-    async def _after(self, rounds: int, view: JobView) -> Sequence[TaskSpec] | Question:
+    async def _after(self, rounds: int, view: JobView) -> Sequence[TaskSpec] | Question | Decision:
         keys = {task.id for task in view.tasks if task.round == rounds}
         found = tuple(f for f in view.findings if f.task_id in keys)
         return await self.coordinator.after_round(view, found)
 
     async def _plan(
-        self, job_id: str, step: Callable[[JobView], Awaitable[Sequence[TaskSpec] | Question]]
-    ) -> Sequence[TaskSpec]:
+        self,
+        job_id: str,
+        step: Callable[[JobView], Awaitable[Sequence[TaskSpec] | Question | Decision]],
+    ) -> Sequence[TaskSpec] | Decision:
         """One coordinator step, asking the owner as often as it wants to."""
         while True:
             planned = await self._ask(step(for_coordinator(self.job(job_id))))
@@ -189,7 +201,7 @@ class Engine:
             self._store.move_job(job_id, JobState.PLANNING)
             specs = await self._plan(job_id, self.coordinator.plan)
             rounds = 0
-            while specs and rounds < self.limits.rounds_per_job:
+            while not isinstance(specs, Decision) and specs and rounds < self.limits.rounds_per_job:
                 self._store.add_tasks(job_id, specs)
                 rounds += 1
                 await self._run_round(job_id)
@@ -197,8 +209,11 @@ class Engine:
                 specs = await self._plan(job_id, partial(self._after, rounds))
             if not rounds:
                 self._store.move_job(job_id, JobState.CHECKING)
-            final = for_coordinator(self.job(job_id))
-            decision = await self._ask(self.coordinator.decide(final))
+            if isinstance(specs, Decision):
+                decision = specs
+            else:
+                final = for_coordinator(self.job(job_id))
+                decision = await self._ask(self.coordinator.decide(final))
             match decision.next:
                 case Next.ASK_OWNER:
                     self._store.move_job(job_id, JobState.WAITING_FOR_YOU, decision.summary)

@@ -49,6 +49,7 @@ from orbit.settle import (
 )
 from orbit.states import TaskState
 from orbit.store import name_of
+from orbit.think import MOST_QUESTIONS, Move, cited, composed, shown, unwritten
 from orbit.tools import Tool, find_tool
 
 FIX_ROUNDS = 3
@@ -95,6 +96,8 @@ class Plan(BaseModel):
     needs_web: bool
     # Inputs whose value is a fact to be looked up, such as a current version or a closing date.
     looked_up: list[str] = []
+    # Set from Orbit's move, not by the contract's writer.
+    program_only: bool = False
     questions: list[str]
     function: str
     inputs: list[Input]
@@ -145,6 +148,7 @@ class Plan(BaseModel):
             asked=self._asked(),
             chosen=tuple(n for n in self.chosen if 1 <= n <= len(self.rules)),
             looked_up=tuple(self.looked_up),
+            program_only=self.program_only,
         )
         return bare.model_copy(update={"examples": usable(self.examples, bare)})
 
@@ -171,15 +175,10 @@ def _every(job: JobView, role: Role) -> list[Finding]:
     return [found for task in mine if (found := _done(job, task))]
 
 
-def _asks(request: str) -> bool:
-    """True if the request wants a figure or an answer, and not only a program."""
-    return "?" in request or any(map(str.isdigit, request))
-
-
 def _unknown(plan: Plan, job: JobView) -> dict[str, Field]:
     """Inputs holding something the request did not say, so that it has to be settled."""
     contract = plan.contract()
-    asking = plan.needs_web and "?" in job.request
+    asking = plan.needs_web and not plan.program_only
     if not (contract.asked or plan.looked_up or asking):
         return {}
     given: dict[str, object] = json.loads(contract.asked or "{}")
@@ -228,6 +227,15 @@ def _spec(kind: str, number: int, round_: int, brief: Brief, notes: Sequence[int
 class Settled(NamedTuple):
     plan: Plan
     sources: tuple[str, ...] = ()
+    words: tuple[str, ...] = ()
+
+
+def _pages(facts: Sequence[Finding]) -> list[Page]:
+    return [page for f in facts for page in Facts.model_validate_json(f.text).pages]
+
+
+def _unanswered(why: str) -> Decision:
+    return Decision(next=Next.FAILED, summary=f"I have no answer for you: {why}")
 
 
 class Swarm:
@@ -239,64 +247,26 @@ class Swarm:
         # Where the best programs are written, so that the owner can pick one.
         self.keep = keep
 
-    async def plan(self, job: JobView) -> Sequence[TaskSpec] | Question:
-        tool = await self._tool(job)
-        plan = await self._write_contract(job, (), tool)
-        if plan.question.strip() and not job.answers:
-            return Question(text=plan.question.strip()[:500])
-        # A number nobody wrote came from the model's memory, so a Scout looks it up.
-        contract = plan.contract()
-        unsure = bool(
-            untraced(contract.asked, job.request)
-            or built_in(contract.rules, job.request)
-            or contract.numbers_missing()
-            or (plan.looked_up and _unknown(plan, job))
-        )
-        wanted = max(len(plan.questions), 1) if plan.needs_web or unsure else 0
-        scouts = self._how_many(job, Who.SCOUT, wanted)
-        carried = tool.model_dump_json() if tool else ""
-        if not scouts:
-            return self._builders(job, plan, tool=carried)
-        # Each Scout gets its own question, even when too few were written.
-        spare = (f"{angle}: {job.request}" for angle in QUESTIONS)
-        asked = [*dict.fromkeys(plan.questions), *spare]
-        return tuple(
-            _spec(
-                "scout",
-                n,
-                job.round + 1,
-                Brief(
-                    goal=job.request,
-                    bring_back="the facts, with links",
-                    stop_when="you have them",
-                    contract=plan.model_dump_json(),
-                    approach=asked[n - 1],
-                    tool=carried,
-                ),
-            )
-            for n in range(1, scouts + 1)
-        )
+    async def plan(self, job: JobView) -> Sequence[TaskSpec] | Question | Decision:
+        return await self._think(job)
 
     async def after_round(
         self, job: JobView, findings: Sequence[Finding]
-    ) -> Sequence[TaskSpec] | Question:
+    ) -> Sequence[TaskSpec] | Question | Decision:
         last = {task.helper for task in job.tasks if task.round == job.round}
         if Role.SCOUT in last:
-            facts = _every(job, Role.SCOUT)
             brief = _latest(job, Role.SCOUT)[0].brief
+            # A search Orbit made for itself, with no contract yet: it decides again.
+            if not brief.contract:
+                return await self._think(job)
+            facts = _every(job, Role.SCOUT)
             tool = Tool.model_validate_json(brief.tool) if brief.tool else None
             kept = Plan.model_validate_json(brief.contract)
             plan = await self._write_contract(job, facts, tool) if facts else kept
             # A rewrite that forgets to name one does not make it known.
             named = list(dict.fromkeys([*kept.looked_up, *plan.looked_up]))
-            plan = plan.model_copy(update={"looked_up": named})
-            settled = await self._settle(job, plan, facts, brief)
-            if not isinstance(settled, Settled):
-                return settled
-            if not facts:
-                self.brain.store.job_event(job.id, "no_search")
-            ids = [fact.id for fact in facts]
-            return self._builders(job, settled.plan, ids, brief.tool, settled.sources)
+            update = {"looked_up": named, "program_only": kept.program_only}
+            return await self._searched(job, plan.model_copy(update=update), facts, brief)
         builders = _results(job, Role.BUILDER)
         if Role.BUILDER in last:
             if not builders:
@@ -308,6 +278,126 @@ class Swarm:
         if Role.BREAKER in last:
             return self._judge(job)
         return self._fix(job)
+
+    # Deciding what is needed
+
+    async def _think(self, job: JobView) -> Sequence[TaskSpec] | Question | Decision:
+        facts = _every(job, Role.SCOUT)
+        pages = _pages(facts)
+        looked = len({t.round for t in job.tasks if t.helper == Role.SCOUT})
+        may_search = looked <= LOOK_AGAIN and self.brain.count(Who.SCOUT) > 0
+        parts = [f"Today is {date.today().isoformat()}.", f"The request: {job.request}"]
+        parts += [f"You asked: {a.question}\nThe owner said: {a.answer}" for a in job.answers]
+        if looked:
+            parts.append(f"You have searched {looked} times.")
+            failed = dict.fromkeys(t.why for t in job.tasks if t.helper == Role.SCOUT and t.why)
+            parts += [f"A search failed: {why}" for why in failed]
+        if not may_search:
+            parts.append("No more searches can be made.")
+        if pages:
+            text = "\n\n".join(f"{p.title}\n{p.url}\n{p.content}" for p in pages)
+            parts.append(as_data("pages you found", text))
+        model = self.brain.model(job.id, Who.ORBIT)
+        system = instructions("think")
+        move = (await model.ask("\n\n".join(parts), Move, system=system)).value
+        said = [job.request, *(a.answer for a in job.answers)]
+        # A figure nobody wrote was worked out or remembered. Orbit gets one chance to do better.
+        if move.action == "reply" and (numbers := unwritten(move.reply, pages, said)):
+            parts.append(
+                f"You were about to reply with {', '.join(numbers)}, which neither the owner nor "
+                "any page wrote. If you worked them out, choose build so that a tested program "
+                "does it. If you remember them, choose research."
+            )
+            move = (await model.ask("\n\n".join(parts), Move, system=system)).value
+        self.brain.store.job_event(job.id, "decided", action=move.action, why=move.why[:300])
+        may_ask = len(job.answers) < MOST_QUESTIONS
+        if move.action == "build":
+            return await self._start(job, move, facts)
+        if move.action == "research":
+            if may_search:
+                return self._research(job, move)
+            if not may_ask:
+                return _unanswered(f"{looked} searches did not settle it.")
+            found = [f"- {p.url}: {p.title}" for p in pages[:8]]
+            said = [f"I searched {looked} times and could not settle it.", *found]
+            return Question(text="\n".join([*said, "What should I go on?"]))
+        if move.action == "ask":
+            if not (may_ask and move.question.strip()):
+                return _unanswered("I still could not tell what was needed.")
+            found = cited(shown(move.sources, pages))
+            return Question(text="\n".join([move.question.strip()[:500], *found]))
+        if not move.reply.strip():
+            return _unanswered("the model gave none.")
+        return Decision(next=Next.DONE, summary=composed(move, pages, bool(looked), said))
+
+    def _research(self, job: JobView, move: Move) -> Sequence[TaskSpec]:
+        asked = [q for q in dict.fromkeys(move.questions) if q.strip()] or [job.request]
+        scouts = self._how_many(job, Who.SCOUT, len(asked))
+        return tuple(
+            _spec(
+                "scout",
+                n,
+                job.round + 1,
+                Brief(
+                    goal=job.request,
+                    bring_back="the facts, with links",
+                    stop_when="you have them",
+                    approach=asked[n - 1],
+                ),
+            )
+            for n in range(1, min(scouts, len(asked)) + 1)
+        )
+
+    async def _start(
+        self, job: JobView, move: Move, facts: Sequence[Finding]
+    ) -> Sequence[TaskSpec] | Question:
+        """Write the contract for something to be built and tested."""
+        tool = await self._tool(job)
+        plan = await self._write_contract(job, facts, tool)
+        plan = plan.model_copy(update={"program_only": move.program_only})
+        if plan.question.strip() and not job.answers:
+            return Question(text=plan.question.strip()[:500])
+        # A number nobody wrote came from the model's memory, so a Scout looks it up.
+        contract = plan.contract()
+        unsure = bool(
+            untraced(contract.asked, job.request)
+            or built_in(contract.rules, job.request)
+            or contract.numbers_missing()
+            or (plan.looked_up and _unknown(plan, job))
+        )
+        wanted = max(len(plan.questions), 1) if plan.needs_web or unsure else 0
+        brief = Brief(
+            goal=job.request,
+            bring_back="the facts, with links",
+            stop_when="you have them",
+            contract=plan.model_dump_json(),
+            tool=tool.model_dump_json() if tool else "",
+        )
+        # What was already looked up is weighed before anything is searched again.
+        if facts:
+            return await self._searched(job, plan, facts, brief)
+        scouts = self._how_many(job, Who.SCOUT, wanted)
+        if not scouts:
+            return self._builders(job, plan, tool=brief.tool)
+        # Each Scout gets its own question, even when too few were written.
+        spare = (f"{angle}: {job.request}" for angle in QUESTIONS)
+        asked = [*dict.fromkeys(plan.questions), *spare]
+        return tuple(
+            _spec("scout", n, job.round + 1, brief.model_copy(update={"approach": asked[n - 1]}))
+            for n in range(1, scouts + 1)
+        )
+
+    async def _searched(
+        self, job: JobView, plan: Plan, facts: Sequence[Finding], brief: Brief
+    ) -> Sequence[TaskSpec] | Question:
+        """Settle what was looked up, then build."""
+        settled = await self._settle(job, plan, facts, brief)
+        if not isinstance(settled, Settled):
+            return settled
+        if not facts:
+            self.brain.store.job_event(job.id, "no_search")
+        ids = [fact.id for fact in facts]
+        return self._builders(job, settled.plan, ids, brief.tool, settled.sources, settled.words)
 
     async def _settle(
         self, job: JobView, plan: Plan, facts: Sequence[Finding], brief: Brief
@@ -335,16 +425,23 @@ class Swarm:
                 for name in open_
             }
             unsettled: list[str] = []
+            looked = len({t.round for t in job.tasks if t.helper == Role.SCOUT})
+            may_search = self.brain.count(Who.SCOUT) > 0
             for name in open_:
-                if pick := decide_value(shown[name], date.today(), kinds[name]):
+                pick = decide_value(shown[name], date.today(), kinds[name])
+                # Agreement among others is worth one search for the official page.
+                weak = pick and not pick.official and found[name].from_the_web
+                if weak and looked <= 1 and may_search:
+                    unsettled.append(name)
+                elif pick:
                     values[name] = typed(pick.value, kinds[name])
                     why = found[name].why
                     sources.append(sourced(name, pick, shown[name], why, kinds[name]))
                 else:
                     unsettled.append(name)
-            online = [n for n in unsettled if n not in found or found[n].from_the_web]
-            looked = len({t.round for t in job.tasks if t.helper == Role.SCOUT})
-            if online and looked <= LOOK_AGAIN and self.brain.count(Who.SCOUT):
+            # What a page gives can be searched for, whatever the model says about who knows it.
+            online = [n for n in unsettled if n not in found or found[n].from_the_web or shown[n]]
+            if online and looked <= LOOK_AGAIN and may_search:
                 name = online[0]
                 sharper = (found[name].search.strip() if name in found else "") or (
                     f"{meanings[name]}: the official body's own page, with the newest date"
@@ -357,7 +454,9 @@ class Swarm:
         given: dict[str, object] = json.loads(plan.contract().asked or "{}")
         # What was not settled is left out, so that nothing guessed is run.
         kept = {k: v for k, v in given.items() if k not in unknown} | values
-        return Settled(plan.model_copy(update={"asked": json.dumps(kept)}), tuple(sources))
+        words = tuple(str(v) for name, v in values.items() if kinds[name] == "text")
+        asked = plan.model_copy(update={"asked": json.dumps(kept)})
+        return Settled(asked, tuple(sources), words)
 
     async def _weigh(
         self, job: JobView, unknown: dict[str, str], pages: Sequence[Page]
@@ -384,7 +483,7 @@ class Swarm:
         if passed:
             text, answered = self._answered(contract, judged.answer)
             # A request for a program alone is answered by the program.
-            answered = answered or not (contract.asked or _asks(job.request))
+            answered = answered or (contract.program_only and not contract.asked)
             said = [text, *contract.sources]
         said.append(
             f"{best.name} passed {best.passed} of {best.total} cases: {contract.signature()}."
@@ -446,8 +545,9 @@ class Swarm:
         facts: Sequence[int] = (),
         tool: str = "",
         sources: tuple[str, ...] = (),
+        words: tuple[str, ...] = (),
     ) -> Sequence[TaskSpec]:
-        contract = plan.contract().model_copy(update={"sources": sources})
+        contract = plan.contract().model_copy(update={"sources": sources, "values": words})
         for line in sources:
             self.brain.store.job_event(job.id, "settled", text=line)
         self.brain.store.job_event(job.id, "contract", text=contract.text())

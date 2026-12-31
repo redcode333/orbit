@@ -98,6 +98,11 @@ BLOGS = (page("https://a.example", "there are 3"), page("https://b.example", "th
 GOV = (page("https://gov.example", "there are 5 as of May"),)
 
 
+def move(action: str, **more: object) -> str:
+    base: dict[str, object] = {"action": action, "why": "it fits", "program_only": True}
+    return json.dumps(base | more)
+
+
 class Script:
     """Answers by who is asking, since helpers run at the same time."""
 
@@ -117,6 +122,8 @@ class Script:
         self.searches: list[tuple[Page, ...]] = []
         # What Orbit is told when it weighs the pages, in turn. The last one stays.
         self.settlings: list[str] = [settling()]
+        # What Orbit decides to do, in turn. The last one stays.
+        self.moves: list[str] = [move("build")]
 
     def __call__(self, ask: Ask) -> str:
         system, prompt = ask.system, ask.prompt
@@ -135,6 +142,8 @@ class Script:
                     }
                 )
             return json.dumps({"rulings": rulings})
+        if "deciding what a request needs" in system:
+            return self.moves.pop(0) if len(self.moves) > 1 else self.moves[0]
         if "weighing what pages say" in system:
             return self.settlings.pop(0) if len(self.settlings) > 1 else self.settlings[0]
         if "You are Orbit" in system:
@@ -709,6 +718,7 @@ async def test_disagreeing_sources_are_settled_for_a_fact_that_is_not_money(worl
         settling(first, second | {"url": "https://b.example"}, name="version"),
         settling(first, second | {"official": True}, name="version"),
     ]
+    world.script.moves = [move("build", program_only=False)]
     job = await world.finish("What is the newest version of Tool?")
     assert job.state == JobState.DONE, job.why
     assert len(world.finder.queries) == 2

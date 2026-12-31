@@ -1,6 +1,6 @@
 """Run one proof job on a freshly started Orbit and report what happened.
 
-uv run python -m scripts.swarm_proof A      # or B, D, E or F
+uv run python -m scripts.swarm_proof A      # or B, D, E, F, M or P
 Add --no-answer to leave Orbit's questions for the owner.
 """
 
@@ -34,10 +34,12 @@ JOBS = {
     "600, the lamb biryani 900, the naan 300 and there is no tip or tax.",
     "F": "What is the Bank of England base rate today, and how much interest does 2000 pounds "
     "earn in a year at that rate, without compounding?",
+    "M": "marry me",
+    "P": "Compare the latest iPhone with the latest Samsung Galaxy S. Which should I buy?",
     "D": "What is the standard VAT rate in the UK today, and what does a 40 pound bill come to "
     "with it added?",
 }
-ALWAYS_ALL = {"A": True, "B": False, "D": False, "E": False, "F": False}
+ALWAYS_ALL = {"A": True, "B": False, "D": False, "E": False, "F": False, "M": False, "P": False}
 
 
 def start(log: Path) -> subprocess.Popen[bytes]:

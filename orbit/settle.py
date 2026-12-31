@@ -71,7 +71,7 @@ def typed(value: str, kind: str) -> str | int | float | bool | None:
     return text or None
 
 
-def _words(text: str) -> str:
+def words_of(text: str) -> str:
     """Without the page's markup, case and spacing."""
     return " ".join(re.sub(r"[*#_`|\[\]]", " ", text).lower().split())
 
@@ -90,7 +90,7 @@ def _supports(quote: str, value: str, kind: str) -> bool:
     try:
         day = date.fromisoformat(value)
     except ValueError:
-        return _holds(_words(quote), _words(value))
+        return _holds(words_of(quote), words_of(value))
     # Pages write a date in many ways, but its year and day are in all of them.
     return {day.year, day.day} <= set(written(quote.replace("-", " ")))
 
@@ -99,18 +99,18 @@ def on_the_page(seen: Sequence[Seen], pages: Sequence[Page], kind: str) -> list[
     """Only what the page named really shows, so that nothing can be made up."""
     shown: dict[str, str] = {}
     for page in pages:
-        shown[page.url] = f"{shown.get(page.url, '')} {_words(f'{page.title} {page.content}')}"
+        shown[page.url] = f"{shown.get(page.url, '')} {words_of(f'{page.title} {page.content}')}"
     return [
         s
         for s in seen
-        if _words(s.quote)
-        and _words(s.quote) in shown.get(s.url, "")
+        if words_of(s.quote)
+        and words_of(s.quote) in shown.get(s.url, "")
         and _supports(s.quote, s.value, kind)
     ]
 
 
 def _same(seen: Seen, kind: str) -> object:
-    return _words(seen.value) if kind == "text" else typed(seen.value, kind)
+    return words_of(seen.value) if kind == "text" else typed(seen.value, kind)
 
 
 def _day(seen: Seen, today: date) -> date | None:

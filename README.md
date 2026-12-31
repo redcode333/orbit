@@ -8,7 +8,12 @@ the swarm.
 
 ## What works today
 
-- **One contract per job.** Before anyone builds, Orbit writes the function's name, inputs, output,
+- **Orbit decides what a request needs:** a direct reply, research by Scouts, a program built and
+  tested, a question for you, or a mix, and decides again after each search. A search round may be
+  repeated twice and Orbit may ask three times. A quote is shown only if the page has it, and a
+  number in a reply that nobody wrote is named as not checked. A reply is not tested the way a
+  program is.
+- **One contract per program.** Before anyone builds, Orbit writes the function's name, inputs, output,
   numbered rules and exact examples. It asks you one question only if an unclear point changes the
   answer. Every program has the same function, so the same tests run on all of them.
 - **A team.** Orbit plus 1 Scout, 1 Builder and 1 Breaker by default. You can raise each to 6; they
@@ -25,6 +30,7 @@ the swarm.
   [keyless access](https://docs.tavily.com/documentation/keyless), which is rate-limited by IP
   address. The Scout's question is sent to Tavily; it takes no Sprite. When a search is refused,
   Orbit goes on without looking anything up and says so.
+- **No answering by heart.** A program that compares or returns a test's own numbers does not count.
 - **Tests as data.** The Breaker returns cases: input, expected answer and rule number. Plain code
   runs them. Orbit drops a failing case that no rule supports. Real faults go back to the Builders
   with the exact case, for up to 3 rounds.

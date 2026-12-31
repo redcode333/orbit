@@ -14,6 +14,7 @@ from orbit.helpers.harness import judge_case, run_cases, told
 from orbit.helpers.results import Built, Cases, Facts
 from orbit.interfaces import Tools
 from orbit.models import Done, Failed, Finding, Outcome, Role, Task
+from orbit.numbers import gamed
 from orbit.store import name_of
 from orbit.tools import Tool
 
@@ -101,6 +102,14 @@ class Builder:
                 ]
                 if task.brief.part and ran.report.exit_code:
                     wrong = [ran.report.stderr[-600:] or "it could not be run"]
+                if heart := gamed(written.program, cases, contract.rules):
+                    why = f"it wrote the tests' own numbers ({', '.join(heart)}) into its code"
+                    await tools.progress(f"try {attempt} does not count: {why}")
+                    again = (
+                        f"\n\nYour last try was refused: {why}. Work every answer out from the "
+                        "inputs. If a test's expected answer breaks the rules, leave it failing."
+                    )
+                    continue
                 total = len(cases)
                 passed = total - len(wrong)
                 await tools.progress(f"try {attempt} passed {passed} of {total} cases")

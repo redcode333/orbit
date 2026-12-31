@@ -60,11 +60,13 @@ class Learner(Protocol):
 
 
 class Coordinator(Protocol):
-    async def plan(self, job: JobView) -> Sequence[TaskSpec] | Question: ...
+    async def plan(self, job: JobView) -> Sequence[TaskSpec] | Question | Decision:
+        """The first tasks, a question for the owner, or the answer if none are needed."""
+        ...
 
     async def after_round(
         self, job: JobView, findings: Sequence[Finding]
-    ) -> Sequence[TaskSpec] | Question:
+    ) -> Sequence[TaskSpec] | Question | Decision:
         """Return the next round's tasks, or nothing when the job is ready to be decided.
 
         A question goes to the owner, and the same step is called again with the answer.

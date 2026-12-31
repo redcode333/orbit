@@ -7,8 +7,11 @@ import re
 from collections.abc import Sequence
 from typing import cast
 
+from orbit.contract import Case
+
 WRITTEN = re.compile(r"\d[\d,]*(?:\.\d+)?")
 # A rule with one of these says what is used when the caller gives nothing.
+NUMBERED = re.compile(r"^\s*\d+\s*[.)]\s+")
 DEFAULTED = re.compile(r"\b(default\w*|omitted|missing|not (provided|given|specified))\b", re.I)
 
 
@@ -52,6 +55,57 @@ def hard_coded(program: str) -> list[str]:
         if (number := _written(default.value)) is not None and number not in (0, 1)
     ]
     return [f"{n:g}" for n in dict.fromkeys(found)]
+
+
+def gamed(program: str, cases: Sequence[Case], rules: Sequence[str]) -> list[str]:
+    """Numbers of the tests' own that a program holds, so that it can answer them by heart."""
+    tested = [
+        number
+        for case in cases
+        for text in (case.given, case.expected)
+        if text
+        for number in _numbers(json.loads(text))
+    ]
+    named = {n for rule in rules for n in written(NUMBERED.sub("", rule))}
+    theirs = {n for n in tested if n not in named and n not in PLAIN}
+    try:
+        tree = ast.parse(program)
+    except (SyntaxError, ValueError):
+        return []
+    # Answering by heart looks an input up: it compares, returns or tabulates the test's numbers.
+    recited = [
+        number
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Compare | ast.Return | ast.Dict)
+        for part in ast.walk(node)
+        if isinstance(part, ast.Constant)
+        if (number := _written(part.value)) is not None and number in theirs
+    ]
+    digits = {
+        number
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "round"
+        for argument in node.args[1:]
+        if isinstance(argument, ast.Constant)
+        if (number := _written(argument.value)) is not None
+    }
+    return [f"{n:g}" for n in dict.fromkeys(recited) if n not in digits]
+
+
+def quoted_in(program: str, values: Sequence[str]) -> list[str]:
+    """Looked-up words that a program holds in its own text."""
+    try:
+        tree = ast.parse(program)
+    except (SyntaxError, ValueError):
+        return []
+    texts = [
+        node.value.lower()
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant) and isinstance(node.value, str)
+    ]
+    return [v for v in values if len(v) > 1 and any(v.lower() in text for text in texts)]
 
 
 def _written(value: object) -> float | None:

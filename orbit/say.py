@@ -5,8 +5,12 @@ from orbit.models import Event
 
 def _plain(value: object) -> str:
     """Text that came from a model or a program cannot move the cursor or add lines."""
+    return _line(value)[:300]
+
+
+def _line(value: object) -> str:
     text = " ".join(str(value).split())
-    return "".join(c for c in text if c.isprintable())[:300]
+    return "".join(c for c in text if c.isprintable())[:1000]
 
 
 def in_words(event: Event) -> str:
@@ -18,6 +22,10 @@ def in_words(event: Event) -> str:
         lines = str(event.data.get("text", "")).splitlines()
         return f"{who}: asks you: " + "\n    ".join(_plain(line) for line in lines[:12])
     state, text = data.get("state", ""), data.get("text", "")
+    if event.kind == "job_state" and state == "done":
+        # The answer itself: its lines and sources are kept.
+        lines = str(event.data.get("summary", "")).splitlines()
+        return f"{who}: job is now done:\n    " + "\n    ".join(map(_line, lines[:80]))
     match event.kind:
         case "job_created":
             said = f"job received: {data.get('request', '')}"
@@ -34,6 +42,8 @@ def in_words(event: Event) -> str:
             said = "handed over its result" if data.get("type") == "result" else f"noted: {text}"
         case "finding_passed":
             said = f"was given finding {data.get('finding')} from {data.get('sender')}"
+        case "decided":
+            said = f"decided to {data.get('action')}: {data.get('why', '')}"
         case "settled":
             said = f"settled: {text}"
         case "question_answered":

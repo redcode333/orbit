@@ -4,7 +4,7 @@ from orbit.contract import Case, Contract
 from orbit.memory.memory import Memory, SecretRefused
 from orbit.memory.record import Kind, MemoryDown, Record
 from orbit.models import Frozen
-from orbit.numbers import built_in, hard_coded
+from orbit.numbers import built_in, hard_coded, quoted_in
 
 # Pinecone limits what one record may carry.
 MOST_CHARACTERS = 30_000
@@ -25,8 +25,10 @@ class Tool(Frozen):
 
 
 def baked_in(tool: Tool) -> list[str]:
-    """Rates and prices written into the program, or into a rule as what to use by default."""
-    return list(dict.fromkeys([*hard_coded(tool.program), *built_in(tool.contract.rules)]))
+    """Looked-up values written into the program, or into a rule as what to use by default."""
+    words = quoted_in(tool.program, tool.contract.values)
+    numbers = [*hard_coded(tool.program), *built_in(tool.contract.rules)]
+    return list(dict.fromkeys([*numbers, *words]))
 
 
 def describe(request: str, tool: Tool) -> str:

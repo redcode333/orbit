@@ -19,6 +19,7 @@ from orbit.helpers.harness import Ran, judge_case, run_cases, told
 from orbit.helpers.results import Built, Cases, Fault, Judged, Scored
 from orbit.interfaces import Tools
 from orbit.models import Done, Failed, Finding, Outcome, Role, Task
+from orbit.numbers import gamed
 from orbit.tools import Tool
 
 
@@ -70,6 +71,13 @@ class Judge:
         if not programs or not cases:
             return Failed(why="there is nothing to judge")
         every = list(cases.values())
+        for name, program in list(programs.items()):
+            if heart := gamed(program, every, contract.rules):
+                del programs[name]
+                numbers = ", ".join(heart)
+                await tools.progress(f"{name} is out: it has {numbers} from the tests in its code")
+        if not programs:
+            return Failed(why="every program wrote the tests' own numbers into its code")
         await tools.progress(f"running {len(every)} cases on {len(programs)} programs")
 
         async def run_one(program: str) -> Ran:

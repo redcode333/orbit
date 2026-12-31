@@ -55,6 +55,10 @@ class Contract(Frozen):
     sources: tuple[str, ...] = ()
     # Inputs that hold a fact to be looked up.
     looked_up: tuple[str, ...] = ()
+    # The words settled for those that are text, so that none is written into a saved program.
+    values: tuple[str, ...] = ()
+    # True if the owner wants the program and no result from it.
+    program_only: bool = False
 
     def numbers_missing(self) -> list[str]:
         """Numbers the function takes that the request's arguments lack."""
