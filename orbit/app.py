@@ -21,13 +21,15 @@ from orbit.bridge.connect import gateway, listed
 from orbit.bridge.forwarder import SEARCH
 from orbit.config import Limits, load_limits
 from orbit.engine import Engine
-from orbit.gate import carry_out
+from orbit.gate import carry_out, open_pull_request
+from orbit.github import GitHub
 from orbit.helpers.breaker import Breaker
 from orbit.helpers.builder import Builder
 from orbit.helpers.coordinator import Swarm
 from orbit.helpers.files import Files, pending
 from orbit.helpers.judge import Judge
 from orbit.helpers.learner import Learner
+from orbit.helpers.repos import Repos, proposed
 from orbit.helpers.scout import Scout
 from orbit.identity import owner_id
 from orbit.lab.connect import fly_lab
@@ -130,6 +132,8 @@ async def running(
         say(f"files: {'Box, through its connector' if box else 'no Box connector'}")
         voice = Voice(found["deepgram"], http) if "deepgram" in found else None
         say(f"voice: {'Deepgram, through its connector' if voice else 'no Deepgram connector'}")
+        github = GitHub(found["github"], http) if "github" in found else None
+        say(f"GitHub: {'through its connector' if github else 'no GitHub connector'}")
         memory = Memory(await _backend(found, http, local_memory, say), owner)
         lab = hosted_lab(data, limits, owner) if hosted else fly_lab(env, limits, owner)
         scoped = ScopedMemory(memory)
@@ -140,10 +144,18 @@ async def running(
             engine = Engine(
                 database,
                 # On a server nobody can open a folder, and its path is nobody's business.
-                Swarm(brain, scoped, keep=None if hosted else data / "jobs", box=box is not None),
+                Swarm(
+                    brain,
+                    scoped,
+                    keep=None if hosted else data / "jobs",
+                    box=box is not None,
+                    github=github is not None,
+                ),
                 {
                     Role.SCOUT: Scout(
-                        Tavily(http, connector=found.get(SEARCH, "")), Files(brain, box)
+                        Tavily(http, connector=found.get(SEARCH, "")),
+                        Files(brain, box),
+                        Repos(brain, github),
                     ),
                     Role.BUILDER: Builder(brain, board),
                     Role.BREAKER: Breaker(brain, board),
@@ -156,6 +168,8 @@ async def running(
             )
 
             async def agreed(job: JobView) -> str | None:
+                if (proposal := proposed(job)) and github:
+                    return await open_pull_request(proposal, github)
                 write = pending(job)
                 return await carry_out(write, box) if write and box else None
 

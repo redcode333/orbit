@@ -7,6 +7,7 @@ sees them. It asks no model.
 from collections.abc import Sequence
 
 from orbit.helpers.files import Files
+from orbit.helpers.repos import Repos
 from orbit.helpers.results import Facts
 from orbit.interfaces import Tools
 from orbit.models import Done, Failed, Finding, Outcome, Task
@@ -15,11 +16,18 @@ from orbit.search import Search, SearchError
 
 
 class Scout:
-    def __init__(self, search: Search, files: Files | None = None) -> None:
+    def __init__(
+        self, search: Search, files: Files | None = None, repos: Repos | None = None
+    ) -> None:
         self.search = search
         self.files = files
+        self.repos = repos
 
     async def run(self, task: Task, notes: Sequence[Finding], tools: Tools) -> Outcome:
+        if task.brief.github:
+            if self.repos is None:
+                return Failed(why="GitHub is not connected.")
+            return await self.repos.run(task, tools)
         if task.brief.files:
             if self.files is None:
                 return Failed(why="Box is not connected.")

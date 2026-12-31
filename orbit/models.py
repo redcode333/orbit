@@ -51,6 +51,11 @@ class Brief(Frozen):
     files: str = ""
     # "words" or "page": one of several answers for the owner to pick from.
     tries: str = ""
+    # A skill's words, to try or to use, and "with" or "without" while it is on trial.
+    guide: str = ""
+    trial: str = ""
+    # An errand on GitHub, as JSON.
+    github: str = ""
 
 
 class TaskSpec(Frozen):

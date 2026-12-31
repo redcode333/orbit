@@ -17,9 +17,11 @@ from orbit.brain.settings import Who
 from orbit.contract import Contract, Field
 from orbit.data import as_data
 from orbit.gate import Write
+from orbit.github import Skill
 from orbit.helpers.breaker import Written, usable
 from orbit.helpers.common import instructions
 from orbit.helpers.files import OWNER_ONLY, Answered
+from orbit.helpers.repos import Errand, Proposed, Shelf
 from orbit.helpers.results import Built, Cases, Facts, Judged, Scored
 from orbit.memory.memory import Memory
 from orbit.models import (
@@ -49,6 +51,7 @@ from orbit.settle import (
     told,
     typed,
 )
+from orbit.skills import CHOOSE, KEEP, Kept, Search, keep_skill, kept_skills
 from orbit.states import TaskState
 from orbit.store import name_of
 from orbit.think import MOST_QUESTIONS, Move, cited, composed, pasted, shown, unwritten
@@ -260,9 +263,11 @@ class Swarm:
         memory: Memory | None = None,
         keep: Path | None = None,
         box: bool = False,
+        github: bool = False,
     ) -> None:
         # True if Box is connected. Only the owner's jobs may use it.
         self.box = box
+        self.github = github
         self.brain = brain
         self.memory = memory
         # Where the best programs are written, so that the owner can pick one.
@@ -281,6 +286,8 @@ class Swarm:
             return ()
         if Role.SCOUT in last:
             brief = _latest(job, Role.SCOUT)[0].brief
+            if brief.github:
+                return self._from_github(job, Errand.model_validate_json(brief.github))
             if brief.files:
                 return _from_files(job)
             # A search Orbit made for itself, with no contract yet: it decides again.
@@ -295,6 +302,8 @@ class Swarm:
             update = {"looked_up": named, "program_only": kept.program_only}
             return await self._searched(job, plan.model_copy(update=update), facts, brief)
         if Role.BUILDER in last and _latest(job, Role.BUILDER)[0].brief.tries:
+            if _latest(job, Role.BUILDER)[0].brief.trial:
+                return self._compare(job)
             return self._offer(job)
         builders = _results(job, Role.BUILDER)
         if Role.BUILDER in last:
@@ -316,6 +325,12 @@ class Swarm:
         looked = len({t.round for t in job.tasks if t.helper == Role.SCOUT})
         may_search = looked <= LOOK_AGAIN and self.brain.count(Who.SCOUT) > 0
         parts = [f"Today is {date.today().isoformat()}.", f"The request: {job.request}"]
+        if kept := self._kept():
+            names = "\n".join(f"- {s.name}: {s.about}" for s in kept)
+            parts.append(
+                "Skills the owner kept. For a request one fits, choose tries and name it in "
+                f"skill:\n{names}"
+            )
         parts += [f"You asked: {a.question}\nThe owner said: {a.answer}" for a in job.answers]
         if looked:
             parts.append(f"You have searched {looked} times.")
@@ -357,7 +372,19 @@ class Swarm:
         if move.action == "build":
             return await self._start(job, move, facts)
         if move.action == "tries":
-            return self._tries(job, move.kind, move.ways, job.request)
+            guide = next((s.text for s in self._kept() if s.name == move.skill), "")
+            return self._tries(job, move.kind, move.ways, job.request, guide)
+        if move.action == "skills":
+            query = move.query.strip() or await self._suits(job)
+            errand = Errand(do="find", query=query, sample=move.sample, kind=move.kind)
+            return self._errand(job, errand)
+        if move.action == "pr":
+            # Only a repository the owner named, never one the model came up with.
+            said = " ".join([job.request, *(a.answer for a in job.answers)]).lower()
+            if not move.repo.strip() or move.repo.strip().lower() not in said:
+                return _unanswered("Name the repository as owner/name and I will propose a change.")
+            errand = Errand(do="pr", repo=move.repo.strip(), path=move.path, change=move.change)
+            return self._errand(job, errand)
         if move.action == "research":
             if may_search:
                 return self._research(job, move)
@@ -377,7 +404,9 @@ class Swarm:
 
     # Several answers, and the owner picks
 
-    def _tries(self, job: JobView, kind: str, ways: Sequence[str], goal: str) -> Sequence[TaskSpec]:
+    def _tries(
+        self, job: JobView, kind: str, ways: Sequence[str], goal: str, guide: str = ""
+    ) -> Sequence[TaskSpec]:
         ways = [w.strip()[:200] for w in ways if w.strip()] or ["plain and simple"]
         count = 1 if VISITOR.get() else TRIES
         return tuple(
@@ -390,6 +419,7 @@ class Swarm:
                     bring_back="one answer",
                     stop_when="you have it",
                     tries=kind,
+                    guide=guide,
                     approach=ways[(n - 1) % len(ways)],
                 ),
             )
@@ -403,8 +433,6 @@ class Swarm:
         if not made:
             why = next((t.why for t in tasks if t.why), "nothing usable was made")
             return _unanswered(why)
-        # The same thing twice is offered once.
-        made = list({t.body: t for t in made}.values())
         said = [a.answer.strip() for a in job.answers if a.question == PICK]
         # A reply given to this round of tries: each round asks at most once.
         rounds = len({t.round for t in job.tasks if t.helper == Role.BUILDER})
@@ -416,9 +444,8 @@ class Swarm:
         if len(said) < rounds:
             return Question(text=PICK)
         reply = said[rounds - 1]
-        # Keep sends the number of the card; anything else is a change that is wanted.
-        if reply.isdigit() and 1 <= int(reply) <= len(made):
-            kept = made[int(reply) - 1]
+        # Keep sends the Builder's name; anything else is a change that is wanted.
+        if kept := next((t for t in made if t.name == reply), None):
             said = f"You picked {kept.title}."
             if kept.kind == "words":
                 said += f"\n\n{kept.body}"
@@ -427,7 +454,101 @@ class Swarm:
             return Decision(next=Next.DONE, summary="I have made all the rounds I can.")
         goal = f"{job.request}\nThe owner then asked for this change: {reply[:1000]}"
         ways = [t.brief.approach for t in tasks]
-        return self._tries(job, tasks[0].brief.tries, ways, goal)
+        return self._tries(job, tasks[0].brief.tries, ways, goal, tasks[0].brief.guide)
+
+    # GitHub: skills to try, and pull requests. The owner's only.
+
+    def _errand(self, job: JobView, errand: Errand) -> Sequence[TaskSpec] | Decision:
+        if VISITOR.get():
+            return _unanswered("Only the owner can use GitHub and skills.")
+        if not self.github:
+            return _unanswered("GitHub is not connected.")
+        brief = Brief(
+            goal=job.request,
+            bring_back="what was found",
+            stop_when="you have it",
+            github=errand.model_dump_json(),
+        )
+        return (_spec("scout", 1, job.round + 1, brief),)
+
+    def _kept(self) -> tuple[Kept, ...]:
+        return () if VISITOR.get() else kept_skills(self.brain)
+
+    async def _suits(self, job: JobView) -> str:
+        """Search words for what would help this owner, from what they have asked lately."""
+        asked = [j.request[:200] for j in self.brain.store.jobs_of("") if j.id != job.id][:10]
+        model = self.brain.model(job.id, Who.ORBIT)
+        prompt = as_data("what the owner asked lately", "\n".join(asked) or "nothing yet")
+        return (await model.ask(prompt, Search, system=instructions("suits"))).value.query
+
+    def _from_github(
+        self, job: JobView, errand: Errand
+    ) -> Sequence[TaskSpec] | Question | Decision:
+        found = _results(job, Role.SCOUT)
+        if not found:
+            tasks = _latest(job, Role.SCOUT)
+            return _unanswered(next((t.why for t in tasks if t.why), "GitHub gave nothing"))
+        if errand.do == "pr":
+            proposal = Proposed.model_validate_json(found[0].text).proposal
+            return Decision(next=Next.ASK_OWNER, summary=proposal.shown())
+        skills = Shelf.model_validate_json(found[0].text).skills
+        said = [a.answer.strip() for a in job.answers if a.question == CHOOSE]
+        rounds = len({t.round for t in job.tasks if t.helper == Role.SCOUT and t.brief.github})
+        if len(said) < rounds:
+            return Question(text=CHOOSE)
+        reply = said[rounds - 1]
+        # Try sends the skill's repository; anything else is a new search.
+        if skill := next((s for s in skills if s.repo == reply), None):
+            return self._trial(job, errand, skill)
+        if rounds > MOST_QUESTIONS:
+            return Decision(next=Next.DONE, summary="I have searched all I can for now.")
+        return self._errand(job, errand.model_copy(update={"query": reply[:200]}))
+
+    def _trial(self, job: JobView, errand: Errand, skill: Skill) -> Sequence[TaskSpec]:
+        """The same small task, without the skill and with it."""
+        sample = errand.sample.strip() or job.request
+        return tuple(
+            _spec(
+                "builder",
+                n,
+                job.round + 1,
+                Brief(
+                    goal=sample[:1000],
+                    bring_back="one answer",
+                    stop_when="you have it",
+                    tries=errand.kind,
+                    approach="do it as well as you can",
+                    trial=trial,
+                    guide=skill.text if trial == "with" else "",
+                ),
+            )
+            for n, trial in enumerate(("without", "with"), 1)
+        )
+
+    def _compare(self, job: JobView) -> Question | Decision:
+        made = [Tried.model_validate_json(f.text) for f in _results(job, Role.BUILDER)]
+        if not any(t.trial == "with" for t in made):
+            why = next((t.why for t in _latest(job, Role.BUILDER) if t.why), "it made nothing")
+            return _unanswered(f"with the skill, {why}")
+        said = [a.answer.strip() for a in job.answers if a.question == KEEP]
+        if not said:
+            return Question(text=KEEP)
+        if said[-1] != "keep":
+            return Decision(next=Next.DONE, summary="I did not keep it.")
+        skill = self._tried_skill(job)
+        keep_skill(self.brain, skill)
+        said_ = f"I kept the skill {skill.name}. I will use it when it fits."
+        return Decision(next=Next.DONE, summary=said_)
+
+    def _tried_skill(self, job: JobView) -> Kept:
+        """The skill whose words the Builder was given."""
+        guide = next(t.brief.guide for t in _latest(job, Role.BUILDER) if t.brief.trial == "with")
+        for found in reversed(_every(job, Role.SCOUT)):
+            for skill in Shelf.model_validate_json(found.text).skills:
+                if skill.text == guide:
+                    name = f"{skill.title} ({skill.repo})"
+                    return Kept(name=name, about=skill.about, text=guide)
+        raise ValueError("the tried skill is not on the job")
 
     def _box(self, job: JobView, move: Move) -> Sequence[TaskSpec] | Decision:
         """The owner's Box. Plain code, not the model, decides who may reach it."""

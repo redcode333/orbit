@@ -14,7 +14,7 @@ from typing import Any
 from urllib.parse import unquote
 
 GATEWAY = "http://sprite.internal/v1/gateway"
-ALLOWED = ("gemini", "anthropic", "openrouter", "openai", "pinecone", "box", "deepgram")
+ALLOWED = ("gemini", "anthropic", "openrouter", "openai", "pinecone", "box", "deepgram", "github")
 # The one custom connector let through, by its name and the only host it may point at.
 SEARCH = "orbit-tavily"
 SEARCH_HOST = "https://api.tavily.com"
@@ -32,6 +32,17 @@ MOST = 25_000_000
 # that deletes, shares or changes.
 # And to Deepgram: words from speech, and speech from words.
 DEEPGRAM = (("POST", r"/v1/listen"), ("POST", r"/v1/speak"))
+# And to GitHub: search, read, and what opening a pull request takes. Never merge or delete.
+NAME = r"/repos/[\w.-]+/[\w.-]+"
+GITHUB = (
+    ("GET", r"/search/code"),
+    ("GET", NAME),
+    ("GET", NAME + r"/contents/[^?]+"),
+    ("GET", NAME + r"/git/ref/heads/[^?]+"),
+    ("POST", NAME + r"/git/refs"),
+    ("PUT", NAME + r"/contents/[^?]+"),
+    ("POST", NAME + r"/pulls"),
+)
 BOX = (
     ("GET", r"/2\.0/folders/\d+/items"),
     ("GET", r"/2\.0/files/\d+/content"),
@@ -111,7 +122,7 @@ class Forwarder(BaseHTTPRequestHandler):
         parts = path.split("/")
         if len(parts) < 4:
             return False
-        if only := {"box": BOX, "deepgram": DEEPGRAM}.get(parts[1]):
+        if only := {"box": BOX, "deepgram": DEEPGRAM, "github": GITHUB}.get(parts[1]):
             rest = "/" + "/".join(parts[3:])
             if not any(self.command == m and re.fullmatch(p, rest) for m, p in only):
                 return False

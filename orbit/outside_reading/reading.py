@@ -66,9 +66,11 @@ async def _run(copy: SealedCopy, command: list[str], seconds: float = SECONDS) -
     raise OutsideError("nothing readable came back")
 
 
-async def clean_pages(copy: SealedCopy, pages: Sequence[Page]) -> tuple[Page, ...]:
+async def clean_pages(
+    copy: SealedCopy, pages: Sequence[Page], most: int = KEPT
+) -> tuple[Page, ...]:
     """Web pages with what a reader could not see taken out, cut to size."""
-    asked = {"most": KEPT, "pages": [page.model_dump() for page in pages]}
+    asked = {"most": most, "pages": [page.model_dump() for page in pages]}
     await copy.put({"clean.py": _source("clean.py"), "outside.json": json.dumps(asked).encode()})
     found = await _run(copy, ["python3", "clean.py"])
     try:

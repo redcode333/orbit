@@ -68,6 +68,8 @@ def test_a_page_that_runs_fetches_or_shows_nothing_is_broken(body: str) -> None:
 
 
 def test_good_tries_pass_and_made_up_figures_do_not() -> None:
+    drawn = "<p>hi</p><svg xmlns='http://www.w3.org/2000/svg'><circle r='4'/></svg>"
+    assert not broken("page", drawn, "a poster")
     assert not broken("page", PAGE, "a poster for Friday")
     assert not broken("words", "Come on Friday, 20% off.", "invite them, 20% off")
     assert "made up" in broken("words", "Come at 7, 20% off.", "invite them, 20% off")
@@ -83,7 +85,7 @@ async def test_the_owner_gets_the_good_ones_and_keeps_one(world: World) -> None:
     # "Come at 9" made up a time, so only two are offered.
     assert [t["title"] for t in seen["tries"]] == ["warm", "formal"]
     assert seen["picking"] and seen["question"]["text"] == PICK
-    world.engine.answer(job_id, "2")
+    world.engine.answer(job_id, seen["tries"][1]["reply"])
     job = await reach(world.engine, job_id, JobState.DONE, JobState.FAILED)
     assert job.summary == "You picked formal.\n\nPlease attend."
 
@@ -97,7 +99,7 @@ async def test_asking_for_a_change_makes_a_new_round(world: World) -> None:
     await again(seen, 4)
     await reach(world.engine, job_id, JobState.QUESTION, JobState.FAILED)
     assert any("asked for this change: make it blue" in prompt for prompt in seen)
-    world.engine.answer(job_id, "1")
+    world.engine.answer(job_id, "Builder 1")
     job = await reach(world.engine, job_id, JobState.DONE, JobState.FAILED)
     assert (job.summary or "").startswith("You picked bold.")
 

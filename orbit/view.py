@@ -9,9 +9,11 @@ from collections.abc import Sequence
 from typing import Any, cast
 
 from orbit.helpers.files import Answered
+from orbit.helpers.repos import Shelf
 from orbit.helpers.results import Built, Cases, Facts, Judged
 from orbit.memory.secrets import looks_secret
 from orbit.models import Event, Role
+from orbit.skills import CHOOSE, KEEP
 from orbit.tries import PICK, Tried
 from orbit.wording import OURS, answered, failed, public_text
 
@@ -28,7 +30,7 @@ SAVED = {
 }
 
 
-def _parsed[T: (Facts, Built, Cases, Judged, Answered, Tried)](
+def _parsed[T: (Facts, Built, Cases, Judged, Answered, Tried, Shelf)](
     shape: type[T], text: str
 ) -> T | None:
     try:
@@ -271,6 +273,12 @@ class _View:
         elif role == Role.BUILDER and (tried := _parsed(Tried, text)):
             body = self.text_of_program(tried.body)
             made = {"title": self.text(tried.title), "body": body, "kind": tried.kind}
+            if not tried.trial:
+                made |= {"button": "Keep this one", "reply": tried.name}
+            else:
+                made["title"] = f"{'With' if tried.trial == 'with' else 'Without'} the skill"
+                if tried.trial == "with":
+                    made |= {"button": "Keep this skill", "reply": "keep"}
             self.tries.append(made)
             self.post(BUILDER, f"My try: {made['title']}.", name=name)
         elif role == Role.BUILDER and (built := _parsed(Built, text)):
@@ -281,6 +289,19 @@ class _View:
             tried = "\n".join(f"{c.given} should {c.wanted()} (rule {c.rule})" for c in cases.cases)
             said = f"I wrote {len(cases.cases)} cases to try to break it."
             self.post(BREAKER, said, self.text(tried), name=name)
+        elif role == Role.SCOUT and not self.public and (shelf := _parsed(Shelf, text)):
+            self.tries = [
+                {
+                    "title": skill.title,
+                    "body": f"{skill.about}\n\n{skill.repo}\n{skill.stars} stars, "
+                    f"licence: {skill.licence}\n{skill.url}",
+                    "kind": "words",
+                    "button": "Try this one",
+                    "reply": skill.repo,
+                }
+                for skill in shelf.skills
+            ]
+            self.post(SCOUT, f"Found {len(shelf.skills)} skills.", name=name)
         elif role == Role.JUDGE and (judged := _parsed(Judged, text)):
             self.judged(judged)
         elif role == Role.SCOUT and not self.public and (files := _parsed(Answered, text)):
@@ -327,7 +348,7 @@ class _View:
             "question": question,
             "mail": self.mail,
             "tries": self.tries,
-            "picking": bool(question and question["text"] == PICK),
+            "picking": bool(question and question["text"] in (PICK, CHOOSE, KEEP)),
         }
 
 

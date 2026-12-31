@@ -27,7 +27,9 @@ class Cited(BaseModel):
 
 
 class Move(BaseModel):
-    action: Literal["reply", "research", "build", "ask", "check", "files", "note", "tries"]
+    action: Literal[
+        "reply", "research", "build", "ask", "check", "files", "note", "tries", "skills", "pr"
+    ]
     why: str
     # research: one search each.
     questions: list[str] = []
@@ -50,6 +52,16 @@ class Move(BaseModel):
     # tries: what each try is, and a clearly different direction for each.
     kind: Literal["words", "page"] = "words"
     ways: list[str] = []
+    # tries: the name of a kept skill that fits, or empty.
+    skill: str = ""
+    # skills: what to search for (empty if the owner wants what suits them), and a small task to
+    # try a skill on. kind says whether it makes words or a page.
+    query: str = ""
+    sample: str = ""
+    # pr: the repository exactly as the owner wrote it, the file, and the change.
+    repo: str = ""
+    path: str = ""
+    change: str = ""
 
 
 def pasted(request: str, begins: str, ends: str) -> str:

@@ -15,12 +15,14 @@ from orbit.brain.settings import Who
 from orbit.config import Limits
 from orbit.engine import Engine
 from orbit.gate import carry_out
+from orbit.github import GitHub
 from orbit.helpers.breaker import Breaker
 from orbit.helpers.builder import Builder
 from orbit.helpers.coordinator import Swarm
 from orbit.helpers.files import Files, pending
 from orbit.helpers.judge import Judge
 from orbit.helpers.learner import Learner
+from orbit.helpers.repos import Repos
 from orbit.helpers.scout import Scout
 from orbit.memory.local import LocalMemory
 from orbit.memory.memory import Memory
@@ -194,7 +196,7 @@ class Finder:
 
 
 class World:
-    def __init__(self, folder: Path) -> None:
+    def __init__(self, folder: Path, github: GitHub | None = None) -> None:
         self.script = Script()
         self.model = Model(self.script)
         roomy = {"at_once": 20, "per_minute": 1000}
@@ -209,9 +211,9 @@ class World:
         limits = Limits(max_running_helpers=20, max_running_per_job=14, rounds_per_job=10)
         self.engine = Engine(
             folder / "o.db",
-            Swarm(self.brain, self.memory, keep=folder / "jobs", box=True),
+            Swarm(self.brain, self.memory, keep=folder / "jobs", box=True, github=bool(github)),
             {
-                Role.SCOUT: Scout(self.finder, files),
+                Role.SCOUT: Scout(self.finder, files, Repos(self.brain, github)),
                 Role.BUILDER: Builder(self.brain, board),
                 Role.BREAKER: Breaker(self.brain, board),
                 Role.JUDGE: Judge(self.brain, board),

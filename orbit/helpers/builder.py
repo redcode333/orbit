@@ -74,6 +74,8 @@ class Builder:
         asked = (
             f"The request: {task.brief.goal}\nMake: {kind}\nYour direction: {task.brief.approach}"
         )
+        if task.brief.guide:
+            asked += "\n\n" + as_data("a guide the owner chose", task.brief.guide)
         why = ""
         for attempt in (1, 2):
             await tools.progress(f"making a try, {attempt} of 2")
@@ -86,6 +88,7 @@ class Builder:
                     title=" ".join(draft.title.split())[:40] or "A try",
                     body=draft.body.strip(),
                     kind="page" if kind == "page" else "words",
+                    trial=task.brief.trial,
                 )
                 return Done(result=made.model_dump_json(), evidence="passed the plain checks")
         return Failed(why=f"my try was broken: {why}")

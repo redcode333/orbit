@@ -1,0 +1,167 @@
+"""Skills from GitHub are tried before they are kept, and a pull request waits for a Yes."""
+
+import asyncio
+import base64
+import json
+from collections.abc import AsyncGenerator
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+
+from orbit.brain.provider import Ask
+from orbit.bridge.forwarder import GITHUB
+from orbit.gate import open_pull_request
+from orbit.github import GitHub, GitHubError, Proposal, may_change
+from orbit.skills import KEEP, kept_skills
+from orbit.states import JobState
+from orbit.view import view
+
+from .test_swarm import World, move, reach
+
+
+class Fake:
+    """Enough of GitHub, and a record of everything asked of it."""
+
+    def __init__(self) -> None:
+        self.asked: list[tuple[str, str, dict[str, Any]]] = []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        path = request.url.path.removeprefix("/g")
+        body: dict[str, Any] = json.loads(request.content) if request.content else {}
+        self.asked.append((request.method, path, body))
+        if path == "/search/code":
+            hits = [("a/small", "skills/draw/SKILL.md"), ("b/big", "SKILL.md")]
+            hits.append(("c/hidden", "SKILL.md"))
+            items = [{"repository": {"full_name": r}, "path": p} for r, p in hits]
+            return httpx.Response(200, json={"items": items})
+        if "/contents/" in path and request.method == "GET":
+            text = base64.b64encode(b"Draw with care.").decode()
+            return httpx.Response(200, json={"content": text, "sha": "abc"})
+        if "/git/ref/heads/" in path:
+            return httpx.Response(200, json={"object": {"sha": "head"}})
+        if path.endswith("/pulls"):
+            return httpx.Response(201, json={"html_url": "https://github.com/me/x/pull/1"})
+        if request.method in ("POST", "PUT"):
+            return httpx.Response(201, json={})
+        stars = {"/repos/a/small": 3, "/repos/b/big": 90, "/repos/c/hidden": 500}[path]
+        private = path == "/repos/c/hidden"
+        return httpx.Response(200, json={"stargazers_count": stars, "private": private})
+
+
+@pytest.fixture
+async def github() -> AsyncGenerator[tuple[GitHub, Fake]]:
+    fake = Fake()
+    async with httpx.AsyncClient(transport=httpx.MockTransport(fake)) as http:
+        yield GitHub("http://gateway/g", http), fake
+
+
+def proposal(path: str = "README.md") -> Proposal:
+    return Proposal(repo="me/x", path=path, base="main", title="t", old="a\n", new="b\n", sha="s")
+
+
+async def test_skills_are_public_ones_with_the_best_first(github: tuple[GitHub, Fake]) -> None:
+    client, _ = github
+    skills = await client.skills("drawing")
+    assert [s.repo for s in skills] == ["b/big", "a/small"]
+    assert skills[1].title == "draw" and skills[1].text == "Draw with care."
+
+
+async def test_a_pull_request_goes_on_a_new_branch_only(github: tuple[GitHub, Fake]) -> None:
+    client, fake = github
+    said = await open_pull_request(proposal(), client)
+    assert "pull/1" in said and "not merged" in said
+    writes = [(m, p, b) for m, p, b in fake.asked if m != "GET"]
+    assert [m for m, _, _ in writes] == ["POST", "PUT", "POST"]
+    branch = writes[0][2]["ref"].removeprefix("refs/heads/")
+    assert branch.startswith("orbit/")
+    assert writes[1][2]["branch"] == branch == writes[2][2]["head"]
+    assert not any("merge" in p or m == "DELETE" for m, p, _ in fake.asked)
+    # Everything asked is something the bridge lets through, and nothing else is.
+    for method, path, _ in fake.asked:
+        assert any(method == m and __import__("re").fullmatch(p, path) for m, p in GITHUB)
+
+
+@pytest.mark.parametrize(
+    "path", [".github/workflows/x.yml", ".GitHub/x", "../x", "/etc/passwd", "a//b", ""]
+)
+async def test_some_files_are_never_changed(path: str, github: tuple[GitHub, Fake]) -> None:
+    client, fake = github
+    assert may_change("me/x", path)
+    with pytest.raises(GitHubError):
+        await client.open(proposal(path))
+    assert not fake.asked
+
+
+def test_a_change_is_shown_as_it_will_be() -> None:
+    shown = proposal().shown()
+    assert "me/x" in shown and "-a" in shown and "+b" in shown and "never merge" in shown
+
+
+def test_nothing_on_the_bridge_merges_or_deletes(tmp_path: Path) -> None:
+    assert not any(m in ("DELETE", "PATCH") or "merge" in p for m, p in GITHUB)
+
+
+def answering(world: World, made: list[str]) -> None:
+    """Builders say whether they were given a guide; the skill search words are fixed."""
+    usual = world.script
+
+    def answer(ask: Ask) -> str:
+        if "You are one of several Builders" in ask.system:
+            body = "With care." if "Draw with care." in ask.prompt else "Plainly."
+            made.append(body)
+            return json.dumps({"title": "one", "body": body})
+        if "would help this owner most" in ask.system:
+            return json.dumps({"query": "drawing"})
+        return usual(ask)
+
+    world.model.otherwise = answer
+
+
+@pytest.fixture
+async def world(tmp_path: Path, github: tuple[GitHub, Fake]) -> AsyncGenerator[World]:
+    made = World(tmp_path, github[0])
+    yield made
+    await made.engine.close()
+
+
+async def until(world: World, job_id: str, question: str) -> dict[str, Any]:
+    for _ in range(500):
+        seen = view(world.engine.job_events(job_id), public=False)
+        if seen["question"] and seen["question"]["text"] == question:
+            return seen
+        await asyncio.sleep(0.02)
+    raise AssertionError(world.engine.job(job_id))
+
+
+async def test_a_skill_is_tried_with_and_without_and_kept_on_a_yes(world: World) -> None:
+    made: list[str] = []
+    world.script.moves = [move("skills", query="drawing", sample="draw a hat")]
+    answering(world, made)
+    job_id = world.engine.submit("find me a drawing skill").id
+    await reach(world.engine, job_id, JobState.QUESTION, JobState.FAILED)
+    seen = view(world.engine.job_events(job_id), public=False)
+    assert [t["reply"] for t in seen["tries"]] == ["b/big", "a/small"]
+    world.engine.answer(job_id, "b/big")
+    seen = await until(world, job_id, KEEP)
+    assert [t["title"] for t in seen["tries"]] == ["Without the skill", "With the skill"]
+    assert sorted(made) == ["Plainly.", "With care."]
+    assert not kept_skills(world.brain)
+    world.engine.answer(job_id, "keep")
+    job = await reach(world.engine, job_id, JobState.DONE, JobState.FAILED)
+    assert "I kept the skill" in (job.summary or "")
+    assert kept_skills(world.brain)[0].text == "Draw with care."
+
+
+async def test_a_visitor_cannot_reach_github(world: World) -> None:
+    world.script.moves = [move("skills", query="drawing")]
+    job_id = world.engine.submit("find me a skill", "stranger", "1.2.3.4").id
+    job = await reach(world.engine, job_id, JobState.DONE, JobState.FAILED)
+    assert job.state == JobState.FAILED and [t.helper for t in job.tasks] == []
+
+
+async def test_a_repository_the_owner_did_not_name_is_refused(world: World) -> None:
+    world.script.moves = [move("pr", repo="someone/else", path="README.md", change="x")]
+    job = await world.finish("fix the typo in my readme")
+    assert job.state == JobState.FAILED and not job.tasks

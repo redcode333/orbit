@@ -113,13 +113,13 @@ function tries(j){
   $('#w').classList.toggle('picking',!!list.length&&!view);$('#tries').hidden=!list.length||!!view;
   if(P.has('app')&&!!triedAs!==!!key)console.log(key?'orbit-app:wide':'orbit-app:narrow');
   if(key===triedAs)return;triedAs=key;
-  $('#tries').replaceChildren(...list.map((t,i)=>{
+  $('#tries').replaceChildren(...list.map(t=>{
     const card=document.createElement('article'),head=document.createElement('b');head.textContent=t.title;
     let body;if(t.kind==='page'){body=document.createElement('iframe');body.sandbox='';body.title=t.title;body.srcdoc=t.body}
     else{body=document.createElement('p');body.textContent=t.body}
     card.append(head,body);
-    if(j.picking){const keep=document.createElement('button');keep.type='button';keep.textContent='Keep this one';
-      keep.onclick=()=>post('answer',{answer:String(i+1),task_id:null});card.append(keep)}
+    if(j.picking){if(t.button){const keep=document.createElement('button');keep.type='button';keep.textContent=t.button;
+      keep.onclick=()=>post('answer',{answer:t.reply,task_id:null});card.append(keep)}}
     else{const copy=document.createElement('button');copy.type='button';copy.textContent=t.kind==='page'?'Copy the code':'Copy';
       copy.onclick=async()=>{try{await navigator.clipboard.writeText(t.body);copy.textContent='Copied'}catch{copy.textContent='Could not copy'}};card.append(copy)}
     return card}))}

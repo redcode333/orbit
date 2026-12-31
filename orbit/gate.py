@@ -5,6 +5,7 @@ then carried out, so what is written is what was agreed to.
 """
 
 from orbit.box import Box, BoxError
+from orbit.github import GitHub, GitHubError, Proposal
 from orbit.memory.secrets import looks_secret
 from orbit.models import Frozen
 
@@ -32,3 +33,12 @@ async def carry_out(write: Write, box: Box) -> str:
     except BoxError as error:
         return f"I could not write it: {error}."
     return f"Saved {name} in Box, folder Orbit/{write.folder}."
+
+
+async def open_pull_request(proposal: Proposal, github: GitHub) -> str:
+    """Say what happened, in words for the owner."""
+    try:
+        url = await github.open(proposal)
+    except GitHubError as error:
+        return f"I could not open the pull request: {error}."
+    return f"Opened a pull request: {url} I have not merged it."

@@ -25,6 +25,9 @@ NOT_IN_A_PAGE = frozenset(
 )
 FETCHES = re.compile(r"(?i)https?:|javascript:|@import|url\(\s*['\"]?(?!data:|#)")
 
+# An inline drawing names its language by an address that is never fetched.
+NAMESPACE = re.compile(r"""\sxmlns(:\w+)?\s*=\s*("[^"]*"|'[^']*')""")
+
 
 class Draft(BaseModel):
     """What a Builder is asked for."""
@@ -38,6 +41,8 @@ class Tried(BaseModel):
     title: str
     body: str
     kind: Literal["words", "page"]
+    # "without" or "with" while a skill is being tried.
+    trial: str = ""
 
 
 class _Page(HTMLParser):
@@ -77,7 +82,7 @@ def broken(kind: str, body: str, request: str) -> str:
         page.close()
         if page.fault:
             return page.fault
-        if FETCHES.search(body):
+        if FETCHES.search(NAMESPACE.sub("", body)):
             return "it asks for something from outside the page"
         return "" if page.words else "there is nothing to read on it"
     # Wording must not bring figures of its own, such as a price or a date nobody gave.
