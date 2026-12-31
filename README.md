@@ -144,8 +144,15 @@ describing it.
 
 ## Inspiration
 
-[HeyClicky](https://www.heyclicky.com), a helper that lives beside your cursor, and Skydive and Muse
-showed what a personal agent could feel like. Orbit's own part is the sealed copy: it tries things
-somewhere safe first, then keeps only what passed. It is not connected to any of them.
+- [HeyClicky](https://www.heyclicky.com): a helper that lives beside your cursor
+- [Skydive](https://openai.com/index/meet-skydive/) by OpenAI: talk, and it works on your screen with you
+- [Muse](https://about.fb.com/news/2026/09/introducing-muse-personal-ai-agent/) by Meta: a personal agent with
+  a computer of its own
 
-Service names and logos belong to their owners and are used only to say what Orbit works with.
+Orbit's own part is the sealed copy: it tries things somewhere safe first, then keeps only what passed.
+It is not connected to any of them.
+
+## Licence
+
+[MIT](LICENSE). The fonts have [their own open licence](orbit/static/fonts/OFL.txt). Service names and logos
+belong to their owners and are used only to say what Orbit works with.
